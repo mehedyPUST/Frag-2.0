@@ -12,15 +12,17 @@ import {
   SCORE_BUNKER,
   SCORE_CORE,
   SCORE_ELIM,
-  loadMatchStats,
-  saveMatchStats,
+  getLevelBonus,
+  loadProfile,
+  saveProfile,
   type CameraMode,
   type DamagePopup,
   type GamePhase,
   type HeroClassId,
   type HudSnapshot,
   type KillFeedItem,
-  type MatchStats,
+  type MatchMode,
+  type PlayerProfile,
   type Team,
   type WorldMarker,
 } from './types';
@@ -31,13 +33,14 @@ import {
   buildHeroModel,
   buildPickupModel,
   createSharedAssets,
+  updateHeroBillboard,
   type HeroRig,
   type SharedAssets,
   type StructureRig,
 } from './models';
 import { gameAudio } from './audio';
 
-// Reusable module-scope math temporaries (zero per-frame GC)
+// Pre-allocated math temps (zero GC in render loop)
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
 const _vC = new THREE.Vector3();
@@ -64,14 +67,16 @@ interface HeroEntity {
   reloadTimer: number;
   fireCooldown: number;
   abilityCooldown: number;
-  shieldTimer: number;
+  floatTimer: number;
   overchargeTimer: number;
   dashTimer: number;
   dashDir: THREE.Vector3;
   hitFlash: number;
-  recoil: number;
+  squash: number; // >1 stretched vertically, <1 squashed on landing
+  tiltZ: number;
   walkCycle: number;
   onGround: boolean;
+  wasOnGround: boolean;
   kills: number;
   deaths: number;
   damageDealt: number;
@@ -109,6 +114,15 @@ interface PickupEntity {
   active: boolean;
 }
 
+interface PhysicsProp {
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  angVel: THREE.Vector3;
+  radius: number;
+  homePos: THREE.Vector3;
+}
+
 interface Projectile {
   team: Team;
   ownerId: string;
@@ -116,7 +130,18 @@ interface Projectile {
   vel: THREE.Vector3;
   damage: number;
   splashRadius: number;
+  bouncesLeft: number;
   life: number;
+  mesh: THREE.Mesh;
+}
+
+interface ToxicPuddle {
+  team: Team;
+  ownerId: string;
+  pos: THREE.Vector3;
+  radius: number;
+  life: number;
+  tickTimer: number;
   mesh: THREE.Mesh;
 }
 
@@ -129,6 +154,7 @@ interface BeamFx {
 interface ParticleFx {
   mesh: THREE.Mesh;
   vel: THREE.Vector3;
+  angVel: THREE.Vector3;
   life: number;
   maxLife: number;
   gravity: number;
@@ -147,8 +173,9 @@ export interface EngineCallbacks {
   onMarkersUpdate: (markers: WorldMarker[]) => void;
   onDamagePopup: (popup: DamagePopup) => void;
   onHitMarker: (crit: boolean, elim: boolean) => void;
+  onHeroSwitched?: (heroId: HeroClassId, slot: number) => void;
   onPlayerHurt: () => void;
-  onStatsUpdate: (stats: MatchStats) => void;
+  onProfileUpdate: (profile: PlayerProfile) => void;
   onContextLost: () => void;
 }
 
@@ -190,18 +217,22 @@ export class FragEngine {
   private assets: SharedAssets;
   private seaMesh: THREE.Mesh;
   private jumpPadRings: THREE.Mesh[];
+  private dustPoints: THREE.Points;
 
   private heroes: HeroEntity[] = [];
   private structures: StructureEntity[] = [];
   private pickups: PickupEntity[] = [];
+  private props: PhysicsProp[] = [];
   private projectiles: Projectile[] = [];
+  private puddles: ToxicPuddle[] = [];
   private beams: BeamFx[] = [];
   private particles: ParticleFx[] = [];
   private rings: RingFx[] = [];
 
   private phase: GamePhase = 'title';
+  private mode: MatchMode = 'classic';
   private cameraMode: CameraMode = 'third';
-  private controlledIdx = 0; // Index in heroes[] (0..3 are blue team)
+  private controlledIdx = 0;
   private timeRemaining = MATCH_DURATION;
   private blueScore = 0;
   private redScore = 0;
@@ -212,7 +243,7 @@ export class FragEngine {
   private nextId = 1;
   private autoFire = true;
   private targetLocked = false;
-  private stats: MatchStats;
+  private profile: PlayerProfile;
   private elapsed = 0;
 
   // Input state
@@ -223,30 +254,33 @@ export class FragEngine {
   private lastPointerY = 0;
   private pointerLocked = false;
   private yawSmoothed = 0;
-  private pitchSmoothed = -0.06;
+  private pitchSmoothed = -0.05;
+  private cameraRoll = 0;
+  private shotKick = 0;
   private hudEmitTimer = 0;
   private markerEmitTimer = 0;
   private hitstopTimer = 0;
   private cameraShake = 0;
-  private switchCooldown = 0;
 
-  // Shared VFX geometries
-  private particleGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-  private projGeo = new THREE.SphereGeometry(0.32, 10, 8);
-  private ringGeo = new THREE.RingGeometry(0.6, 1.0, 24);
-  private beamGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 6);
+  // Shared geometries
+  private particleGeo = new THREE.BoxGeometry(0.26, 0.26, 0.26);
+  private projGeo = new THREE.SphereGeometry(0.42, 12, 10);
+  private ringGeo = new THREE.RingGeometry(0.6, 1.0, 26);
+  private beamGeo = new THREE.CylinderGeometry(0.07, 0.07, 1, 6);
+  private propGeo = new THREE.CylinderGeometry(0.75, 0.78, 1.4, 12);
 
-  // Loop management
+  // Loop state
   private frameId = 0;
   private timeoutId = 0;
   private disposed = false;
+  private backgroundPaused = false;
   private lastFrameTime = 0;
 
   constructor(container: HTMLElement, cb: EngineCallbacks) {
     this.container = container;
     this.cb = cb;
-    this.stats = loadMatchStats();
-    this.cb.onStatsUpdate(this.stats);
+    this.profile = loadProfile();
+    this.cb.onProfileUpdate(this.profile);
     this.isSoftwareGl = detectSoftwareGl();
 
     this.beamGeo.rotateX(Math.PI / 2);
@@ -258,43 +292,48 @@ export class FragEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.24;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+    this.renderer.setSize(
+      container.clientWidth || window.innerWidth,
+      Math.max(1, container.clientHeight || window.innerHeight)
+    );
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
 
-    const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.15, 360);
+    const aspect =
+      (container.clientWidth || window.innerWidth) /
+      Math.max(1, container.clientHeight || window.innerHeight);
+    this.camera = new THREE.PerspectiveCamera(62, aspect, 0.15, 380);
 
     // Procedural studio environment reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    // Warm sunlit key + cool sky/ground hemisphere + subtle rim light
-    const hemi = new THREE.HemisphereLight(0xbae6fd, 0xc7bba4, 0.92);
+    // Ultra-bright FC Mobile style stadium lighting
+    const hemi = new THREE.HemisphereLight(0xcbeeff, 0x3b8f5c, 1.18);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff4d6, 1.95);
-    sun.position.set(42, 68, 46);
+    const sun = new THREE.DirectionalLight(0xfff6dc, 2.45);
+    sun.position.set(44, 72, 48);
     sun.castShadow = !this.isSoftwareGl;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 10;
-    sun.shadow.camera.far = 175;
-    sun.shadow.camera.left = -56;
-    sun.shadow.camera.right = 56;
-    sun.shadow.camera.top = 56;
-    sun.shadow.camera.bottom = -56;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.03;
+    sun.shadow.camera.far = 185;
+    sun.shadow.camera.left = -58;
+    sun.shadow.camera.right = 58;
+    sun.shadow.camera.top = 58;
+    sun.shadow.camera.bottom = -58;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.025;
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0x93c5fd, 0.55);
-    rim.position.set(-40, 26, -50);
+    const rim = new THREE.DirectionalLight(0x93c5fd, 0.92);
+    rim.position.set(-42, 34, -52);
     this.scene.add(rim);
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -303,6 +342,7 @@ export class FragEngine {
     const env = buildArenaEnvironment(this.scene, this.assets, maxAniso);
     this.seaMesh = env.seaMesh;
     this.jumpPadRings = env.jumpPadRings;
+    this.dustPoints = env.dustPoints;
 
     this.initEntities();
     this.bindEvents();
@@ -316,12 +356,19 @@ export class FragEngine {
     this.scheduleNext(true);
   }
 
+  public setProfile(next: PlayerProfile): void {
+    this.profile = next;
+    saveProfile(next);
+    this.cb.onProfileUpdate(next);
+  }
+
   private initEntities(): void {
-    // Clear existing entities if resetting
     for (const h of this.heroes) this.scene.remove(h.rig.root);
     for (const s of this.structures) this.scene.remove(s.rig.root);
     for (const p of this.pickups) this.scene.remove(p.mesh);
+    for (const pr of this.props) this.scene.remove(pr.mesh);
     for (const pr of this.projectiles) this.scene.remove(pr.mesh);
+    for (const pd of this.puddles) this.scene.remove(pd.mesh);
     for (const b of this.beams) this.scene.remove(b.mesh);
     for (const pt of this.particles) this.scene.remove(pt.mesh);
     for (const r of this.rings) this.scene.remove(r.mesh);
@@ -329,12 +376,14 @@ export class FragEngine {
     this.heroes = [];
     this.structures = [];
     this.pickups = [];
+    this.props = [];
     this.projectiles = [];
+    this.puddles = [];
     this.beams = [];
     this.particles = [];
     this.rings = [];
     this.killFeed = [];
-    this.timeRemaining = MATCH_DURATION;
+    this.timeRemaining = this.mode === 'practice' ? 300 : MATCH_DURATION;
     this.blueScore = 0;
     this.redScore = 0;
     this.blueKills = 0;
@@ -342,17 +391,19 @@ export class FragEngine {
     this.bunkersDestroyedByPlayer = 0;
     this.controlledIdx = 0;
     this.cameraShake = 0;
+    this.shotKick = 0;
 
-    // 4v4 Heroes (indices 0..3 = Blue, 4..7 = Red)
+    // 4v4 Real Gun-Wielding FRAG Heroes (DAN, VLAD, LONG SHOT, SLIMER)
     const lanes = [-14, 14, -4, 4];
     (['blue', 'red'] as Team[]).forEach((team) => {
       HERO_ORDER.forEach((heroId, idx) => {
         const spec = HERO_SPECS[heroId];
+        const lvl = team === 'blue' ? this.profile.cardLevels[heroId] : 1;
+        const maxHp = Math.round(spec.maxHp * getLevelBonus(lvl));
         const rig = buildHeroModel(heroId, team, this.assets);
         const spawn = team === 'blue' ? BLUE_SPAWNS[idx] : RED_SPAWNS[idx];
         const startYaw = team === 'blue' ? 0 : Math.PI;
         rig.root.position.set(spawn[0], 0, spawn[1]);
-        rig.root.rotation.y = startYaw;
         this.scene.add(rig.root);
 
         this.heroes.push({
@@ -364,8 +415,8 @@ export class FragEngine {
           vel: new THREE.Vector3(),
           yaw: startYaw,
           pitch: -0.04,
-          hp: spec.maxHp,
-          maxHp: spec.maxHp,
+          hp: maxHp,
+          maxHp,
           alive: true,
           respawnTimer: 0,
           ammo: spec.magSize,
@@ -373,14 +424,16 @@ export class FragEngine {
           reloadTimer: 0,
           fireCooldown: Math.random() * 0.4,
           abilityCooldown: 0,
-          shieldTimer: 0,
+          floatTimer: 0,
           overchargeTimer: 0,
           dashTimer: 0,
           dashDir: new THREE.Vector3(),
           hitFlash: 0,
-          recoil: 0,
+          squash: 1,
+          tiltZ: 0,
           walkCycle: Math.random() * 6,
           onGround: true,
+          wasOnGround: true,
           kills: 0,
           deaths: 0,
           damageDealt: 0,
@@ -406,21 +459,22 @@ export class FragEngine {
     ];
 
     for (const def of structDefs) {
-      const rig = def.kind === 'bunker'
-        ? buildBunkerModel(def.team, this.assets)
-        : buildCoreModel(def.team, this.assets);
+      const rig =
+        def.kind === 'bunker'
+          ? buildBunkerModel(def.team, this.assets)
+          : buildCoreModel(def.team, this.assets);
       rig.root.position.set(def.x, 0, def.z);
       rig.root.rotation.y = def.team === 'blue' ? 0 : Math.PI;
       this.scene.add(rig.root);
-      const maxHp = def.kind === 'bunker' ? 560 : 1200;
+      const maxHp = def.kind === 'bunker' ? 580 : 1250;
       this.structures.push({
         id: def.id,
         team: def.team,
         kind: def.kind,
         rig,
         pos: new THREE.Vector3(def.x, 0, def.z),
-        radius: def.kind === 'bunker' ? 2.9 : 4.2,
-        height: def.kind === 'bunker' ? 3.8 : 5.6,
+        radius: def.kind === 'bunker' ? 2.95 : 4.3,
+        height: def.kind === 'bunker' ? 3.8 : 5.8,
         hp: maxHp,
         maxHp,
         alive: true,
@@ -429,11 +483,11 @@ export class FragEngine {
       });
     }
 
-    // Pickups: Overcharge on mid bridge, Medkits on side lanes & back plazas
+    // Pickups
     const pickupDefs: { id: string; kind: 'med' | 'overcharge'; x: number; y: number; z: number }[] = [
       { id: 'pk-mid', kind: 'overcharge', x: 0, y: 2.2, z: 0 },
-      { id: 'pk-w', kind: 'med', x: -21, y: 0, z: 0 },
-      { id: 'pk-e', kind: 'med', x: 21, y: 0, z: 0 },
+      { id: 'pk-w', kind: 'med', x: -22, y: 0, z: 0 },
+      { id: 'pk-e', kind: 'med', x: 22, y: 0, z: 0 },
       { id: 'pk-b', kind: 'med', x: 0, y: 0, z: 22 },
       { id: 'pk-r', kind: 'med', x: 0, y: 0, z: -22 },
     ];
@@ -451,18 +505,50 @@ export class FragEngine {
       });
     }
 
+    // Interactive bouncing physics barrels/bumper props on the pitch!
+    const propCoords: [number, number, number][] = [
+      [-6.5, 0.7, 2.2],
+      [6.5, 0.7, -2.2],
+      [-18, 0.7, 13],
+      [18, 0.7, 13],
+      [-18, 0.7, -13],
+      [18, 0.7, -13],
+    ];
+    const propColors = [0xfacc15, 0xf97316, 0x38bdf8, 0x38bdf8, 0xfb7185, 0xfb7185];
+    propCoords.forEach(([x, y, z], idx) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: propColors[idx],
+        roughness: 0.28,
+        metalness: 0.35,
+      });
+      const mesh = new THREE.Mesh(this.propGeo, mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this.props.push({
+        mesh,
+        pos: new THREE.Vector3(x, y, z),
+        vel: new THREE.Vector3(),
+        angVel: new THREE.Vector3(),
+        radius: 0.78,
+        homePos: new THREE.Vector3(x, y, z),
+      });
+    });
+
     const active = this.heroes[this.controlledIdx];
     this.yawSmoothed = active.yaw;
-    this.pitchSmoothed = -0.06;
+    this.pitchSmoothed = -0.05;
   }
 
-  public startMatch(initialHero: HeroClassId = 'blaze'): void {
+  public startMatch(initialHero: HeroClassId = 'dan', mode: MatchMode = 'classic'): void {
     gameAudio.unlock();
+    this.mode = mode;
     this.initEntities();
     const idx = HERO_ORDER.indexOf(initialHero);
     this.controlledIdx = idx >= 0 ? idx : 0;
     this.yawSmoothed = 0;
-    this.pitchSmoothed = -0.06;
+    this.pitchSmoothed = -0.05;
     this.phase = 'playing';
     this.keys.clear();
     this.mouseDown = false;
@@ -509,12 +595,20 @@ export class FragEngine {
     if (idx < 0 || idx === this.controlledIdx) return;
     const target = this.heroes[idx];
     if (!target || !target.alive) return;
+    const prev = this.heroes[this.controlledIdx];
+    if (prev) {
+      prev.rig.selectRing.visible = false;
+      prev.rig.root.visible = prev.alive;
+    }
     this.controlledIdx = idx;
     this.yawSmoothed = target.yaw;
     this.pitchSmoothed = target.pitch;
-    this.switchCooldown = 0.25;
+    target.squash = 1.24;
+    target.rig.selectRing.visible = true;
+    target.rig.root.visible = this.cameraMode !== 'first';
     gameAudio.playSwitch();
-    this.spawnRing(target.pos.x, target.pos.y + 0.12, target.pos.z, 0xfacc15, 2.4, 0.35);
+    this.spawnRing(target.pos.x, target.pos.y + 0.14, target.pos.z, 0xfacc15, 3.0, 0.4);
+    this.cb.onHeroSwitched?.(heroId, idx + 1);
     this.emitHud();
   }
 
@@ -544,12 +638,26 @@ export class FragEngine {
     this.emitHud();
   }
 
+  public playUiSwitch(): void {
+    gameAudio.unlock();
+    gameAudio.playSwitch();
+  }
+
+  public setBackgroundPaused(paused: boolean): void {
+    if (this.backgroundPaused === paused) return;
+    this.backgroundPaused = paused;
+    if (!paused && !this.disposed) {
+      this.lastFrameTime = performance.now();
+      cancelAnimationFrame(this.frameId);
+      window.clearTimeout(this.timeoutId);
+      this.scheduleNext(true);
+    }
+  }
+
   public triggerAbility(): void {
     if (this.phase !== 'playing') return;
     const h = this.heroes[this.controlledIdx];
-    if (h && h.alive) {
-      this.activateAbility(h, true);
-    }
+    if (h && h.alive) this.activateAbility(h, true);
   }
 
   public requestPointerLockSafe(): void {
@@ -560,7 +668,7 @@ export class FragEngine {
         if (res && typeof res.catch === 'function') res.catch(() => {});
       }
     } catch {
-      // Fallback drag-to-aim handles environments where pointer lock is blocked
+      // Drag-to-aim fallback active
     }
   }
 
@@ -602,23 +710,22 @@ export class FragEngine {
   };
 
   private onContextRestored = () => {
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
-    }
+    if (!this.isSoftwareGl) this.renderer.compile(this.scene, this.camera);
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
     const code = e.code;
+    const key = e.key;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(code)) {
       e.preventDefault();
     }
     this.keys.add(code);
 
     if (this.phase === 'playing') {
-      if (code === 'Digit1') this.switchHero('blaze');
-      else if (code === 'Digit2') this.switchHero('aegis');
-      else if (code === 'Digit3') this.switchHero('viper');
-      else if (code === 'Digit4') this.switchHero('nova');
+      if (code === 'Digit1' || code === 'Numpad1' || key === '1') this.switchHero(HERO_ORDER[0]);
+      else if (code === 'Digit2' || code === 'Numpad2' || key === '2') this.switchHero(HERO_ORDER[1]);
+      else if (code === 'Digit3' || code === 'Numpad3' || key === '3') this.switchHero(HERO_ORDER[2]);
+      else if (code === 'Digit4' || code === 'Numpad4' || key === '4') this.switchHero(HERO_ORDER[3]);
       else if (code === 'KeyQ' || code === 'Tab') this.cycleHero();
       else if (code === 'KeyE') this.triggerAbility();
       else if (code === 'KeyR') this.startReload(this.heroes[this.controlledIdx]);
@@ -626,8 +733,20 @@ export class FragEngine {
       else if (code === 'KeyV') this.toggleCameraMode();
       else if (code === 'KeyM') this.toggleMute();
       else if (code === 'KeyP' || code === 'Escape') this.togglePause();
-    } else if (this.phase === 'paused' && (code === 'KeyP' || code === 'Escape')) {
-      this.togglePause();
+      else if (code === 'KeyB' || code === 'KeyX') this.returnToTitle();
+    } else if (this.phase === 'paused') {
+      if (code === 'KeyP' || code === 'Escape' || code === 'Enter') this.togglePause();
+      else if (code === 'KeyB' || code === 'KeyX') this.returnToTitle();
+      else if (code === 'KeyG') this.startMatch(this.heroes[this.controlledIdx]?.heroId ?? 'dan', this.mode);
+      else if (code === 'KeyM') this.toggleMute();
+    } else if (this.phase === 'victory' || this.phase === 'defeat') {
+      if (code === 'Enter' || code === 'KeyG') {
+        this.startMatch(this.heroes[this.controlledIdx]?.heroId ?? 'dan', this.mode);
+      } else if (code === 'KeyB' || code === 'KeyX' || code === 'Escape') {
+        this.returnToTitle();
+      } else if (code === 'KeyM') {
+        this.toggleMute();
+      }
     }
   };
 
@@ -706,28 +825,44 @@ export class FragEngine {
 
   private tick = () => {
     if (this.disposed) return;
+    if (this.backgroundPaused && this.phase === 'title') {
+      return;
+    }
     const now = performance.now();
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
     const dt = Math.min(rawDt, 0.05);
-
     this.elapsed += dt;
 
     if (this.phase === 'playing') {
-      if (this.hitstopTimer > 0) {
-        this.hitstopTimer -= dt;
-      } else {
-        this.updateSimulation(dt, true);
-      }
+      if (this.hitstopTimer > 0) this.hitstopTimer -= dt;
+      else this.updateSimulation(dt, true);
       this.updateCameraPlaying(dt);
     } else if (this.phase === 'title') {
       this.updateSimulation(dt, false);
       this.updateCameraTitle();
     } else {
-      // paused / victory / defeat: gentle idle animation
       this.animateEnvironment(dt);
       this.updateParticles(dt);
       this.updateCameraEnd();
+    }
+
+    // Orient real image-cutout hero rigs (front/back/side/mirrored side) facing camera
+    for (const h of this.heroes) {
+      if (h.alive && h.rig.root.visible) {
+        h.rig.root.rotation.y = h.yaw;
+        updateHeroBillboard(h.rig, h.pos, h.yaw, this.camera.position);
+        const speed = Math.hypot(h.vel.x, h.vel.z);
+        const phase = this.elapsed * (speed > 0.6 ? 11 : 2.6) + (h.team === 'blue' ? 0 : 1.7);
+        const bob = h.floatTimer > 0
+          ? 0.28 + Math.sin(this.elapsed * 4.5) * 0.1
+          : speed > 0.6
+          ? Math.abs(Math.sin(phase)) * 0.12
+          : Math.sin(phase) * 0.03;
+        const squash = h.fireCooldown > 0.05 ? 0.96 : 1 + Math.sin(phase * 0.9) * 0.015;
+        h.rig.spritePivot.position.y = bob;
+        h.rig.spritePivot.scale.set(1 / Math.sqrt(squash), squash, 1);
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -735,7 +870,7 @@ export class FragEngine {
     if (this.phase === 'playing') {
       this.hudEmitTimer += dt;
       this.markerEmitTimer += dt;
-      if (this.hudEmitTimer >= 0.065) {
+      if (this.hudEmitTimer >= 0.06) {
         this.hudEmitTimer = 0;
         this.emitHud();
       }
@@ -751,10 +886,12 @@ export class FragEngine {
   private animateEnvironment(dt: number): void {
     this.assets.seaTex.offset.x += dt * 0.015;
     this.assets.seaTex.offset.y += dt * 0.009;
-    this.seaMesh.position.y = -8.5 + Math.sin(this.elapsed * 0.7) * 0.14;
+    this.assets.ledRibbonTex.offset.x += dt * 0.08;
+    this.seaMesh.position.y = -9.5 + Math.sin(this.elapsed * 0.7) * 0.16;
+    this.dustPoints.rotation.y += dt * 0.02;
 
     for (let i = 0; i < this.jumpPadRings.length; i++) {
-      const s = 0.92 + Math.sin(this.elapsed * 5 + i) * 0.12;
+      const s = 0.92 + Math.sin(this.elapsed * 5 + i) * 0.14;
       this.jumpPadRings[i].scale.setScalar(s);
     }
 
@@ -764,13 +901,13 @@ export class FragEngine {
         if (pk.respawnTimer <= 0) {
           pk.active = true;
           pk.mesh.visible = true;
-          this.spawnRing(pk.pos.x, pk.pos.y + 0.12, pk.pos.z, pk.kind === 'med' ? 0x10b981 : 0xf59e0b, 1.8, 0.35);
+          this.spawnRing(pk.pos.x, pk.pos.y + 0.12, pk.pos.z, pk.kind === 'med' ? 0x10b981 : 0xfacc15, 2.0, 0.35);
         }
       } else {
         const icon = pk.mesh.getObjectByName('pickupIcon');
         if (icon) {
-          icon.rotation.y += dt * 1.9;
-          icon.position.y = 1.15 + Math.sin(this.elapsed * 3.2) * 0.16;
+          icon.rotation.y += dt * 2.1;
+          icon.position.y = 1.2 + Math.sin(this.elapsed * 3.4) * 0.18;
         }
       }
     }
@@ -778,8 +915,8 @@ export class FragEngine {
 
   private updateSimulation(dt: number, isMatch: boolean): void {
     this.animateEnvironment(dt);
-    this.switchCooldown = Math.max(0, this.switchCooldown - dt);
     this.cameraShake = THREE.MathUtils.damp(this.cameraShake, 0, 12, dt);
+    this.shotKick = THREE.MathUtils.damp(this.shotKick, 0, 16, dt);
 
     if (isMatch) {
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
@@ -789,14 +926,41 @@ export class FragEngine {
       }
     }
 
-    // Update heroes
     for (let i = 0; i < this.heroes.length; i++) {
       const h = this.heroes[i];
       const isPlayer = isMatch && i === this.controlledIdx;
       this.updateHero(h, dt, isPlayer, isMatch);
     }
 
-    // Auto-switch if player's hero died
+    // Character-vs-Character elastic shoulder-bump separation physics
+    for (let i = 0; i < this.heroes.length; i++) {
+      const a = this.heroes[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < this.heroes.length; j++) {
+        const b = this.heroes[j];
+        if (!b.alive) continue;
+        if (Math.abs(a.pos.y - b.pos.y) > 2.2) continue;
+        const dx = b.pos.x - a.pos.x;
+        const dz = b.pos.z - a.pos.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = 1.55;
+        if (dist > 0.001 && dist < minDist) {
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const overlap = (minDist - dist) * 0.5;
+          a.pos.x -= nx * overlap;
+          a.pos.z -= nz * overlap;
+          b.pos.x += nx * overlap;
+          b.pos.z += nz * overlap;
+          a.vel.x -= nx * 2.5;
+          a.vel.z -= nz * 2.5;
+          b.vel.x += nx * 2.5;
+          b.vel.z += nz * 2.5;
+        }
+      }
+    }
+
+    // Auto-switch if player's active card died
     if (isMatch && !this.heroes[this.controlledIdx].alive) {
       const nextAlive = this.heroes.findIndex((x) => x.team === 'blue' && x.alive);
       if (nextAlive >= 0) {
@@ -804,59 +968,116 @@ export class FragEngine {
         const nh = this.heroes[nextAlive];
         this.yawSmoothed = nh.yaw;
         this.pitchSmoothed = nh.pitch;
+        nh.squash = 1.24;
         gameAudio.playSwitch();
-        this.spawnRing(nh.pos.x, nh.pos.y + 0.14, nh.pos.z, 0xfacc15, 2.5, 0.35);
+        this.spawnRing(nh.pos.x, nh.pos.y + 0.14, nh.pos.z, 0xfacc15, 2.8, 0.36);
       }
     }
 
-    // Update structures (bunker turrets & core animation)
+    this.updatePhysicsProps(dt);
+
     for (const s of this.structures) {
       this.updateStructure(s, dt, isMatch);
     }
 
     this.updateProjectiles(dt, isMatch);
+    this.updatePuddles(dt, isMatch);
     this.updateParticles(dt);
 
-    // Prune kill feed older than 6.5s
     const cutoff = this.elapsed - 6.5;
     if (this.killFeed.length > 0 && this.killFeed[0].timestamp < cutoff) {
       this.killFeed = this.killFeed.filter((k) => k.timestamp >= cutoff);
     }
   }
 
+  private updatePhysicsProps(dt: number): void {
+    for (const p of this.props) {
+      // Gravity & damping
+      p.vel.y -= 26 * dt;
+      p.pos.addScaledVector(p.vel, dt);
+      p.vel.x *= Math.pow(0.28, dt);
+      p.vel.z *= Math.pow(0.28, dt);
+      p.angVel.multiplyScalar(Math.pow(0.32, dt));
+
+      // Floor bounce with restitution
+      const floorY = this.groundHeightAt(p.pos.x, p.pos.z, p.pos.y) + 0.7;
+      if (p.pos.y < floorY) {
+        p.pos.y = floorY;
+        if (Math.abs(p.vel.y) > 1.8) {
+          p.vel.y = -p.vel.y * 0.48;
+          gameAudio.playBounce();
+        } else {
+          p.vel.y = 0;
+        }
+      }
+
+      // Arena walls bounce
+      const boundX = ARENA_HALF_W - p.radius;
+      const boundZ = ARENA_HALF_L - p.radius;
+      if (p.pos.x < -boundX || p.pos.x > boundX) {
+        p.pos.x = THREE.MathUtils.clamp(p.pos.x, -boundX, boundX);
+        p.vel.x = -p.vel.x * 0.6;
+      }
+      if (p.pos.z < -boundZ || p.pos.z > boundZ) {
+        p.pos.z = THREE.MathUtils.clamp(p.pos.z, -boundZ, boundZ);
+        p.vel.z = -p.vel.z * 0.6;
+      }
+
+      // Hero kick collision!
+      for (const h of this.heroes) {
+        if (!h.alive) continue;
+        const dx = p.pos.x - h.pos.x;
+        const dz = p.pos.z - h.pos.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = p.radius + 0.8;
+        if (dist > 0.001 && dist < minDist && Math.abs(p.pos.y - (h.pos.y + 0.7)) < 1.3) {
+          const nx = dx / dist;
+          const nz = dz / dist;
+          p.pos.x += nx * (minDist - dist);
+          p.pos.z += nz * (minDist - dist);
+          const impact = 6 + Math.hypot(h.vel.x, h.vel.z) * 0.9;
+          p.vel.x += nx * impact;
+          p.vel.z += nz * impact;
+          p.vel.y = Math.max(p.vel.y, 3.2);
+          p.angVel.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
+        }
+      }
+
+      p.mesh.position.copy(p.pos);
+      p.mesh.rotation.x += p.angVel.x * dt;
+      p.mesh.rotation.y += p.angVel.y * dt;
+      p.mesh.rotation.z += p.angVel.z * dt;
+    }
+  }
+
   private updateHero(h: HeroEntity, dt: number, isPlayer: boolean, isMatch: boolean): void {
     const spec = HERO_SPECS[h.heroId];
 
-    // Respawn handling
     if (!h.alive) {
       h.rig.root.visible = false;
       h.respawnTimer -= dt;
-      if (h.respawnTimer <= 0) {
-        this.respawnHero(h);
-      }
+      if (h.respawnTimer <= 0) this.respawnHero(h);
       return;
     }
 
-    h.rig.root.visible = true;
+    h.rig.root.visible = !(isPlayer && this.cameraMode === 'first');
     h.rig.selectRing.visible = isPlayer;
     h.rig.overchargeAura.visible = h.overchargeTimer > 0;
-    h.rig.shieldMesh.visible = h.shieldTimer > 0;
 
-    // Timers
     h.fireCooldown = Math.max(0, h.fireCooldown - dt);
     h.abilityCooldown = Math.max(0, h.abilityCooldown - dt);
-    h.shieldTimer = Math.max(0, h.shieldTimer - dt);
+    h.floatTimer = Math.max(0, h.floatTimer - dt);
     h.overchargeTimer = Math.max(0, h.overchargeTimer - dt);
-    h.recoil = THREE.MathUtils.damp(h.recoil, 0, 18, dt);
 
     if (h.hitFlash > 0) {
       h.hitFlash -= dt;
-      const white = h.hitFlash > 0;
-      h.rig.hitFlashMaterials.forEach((m, idx) => {
-        m.emissive.setHex(white ? 0xffffff : 0x000000);
-        m.emissiveIntensity = white ? 0.55 : 0;
-        if (!white) m.color.setHex(h.rig.baseColors[idx]);
-      });
+      h.rig.billboardMat.color.setHex(h.hitFlash > 0 ? 0xff9f9f : 0xffffff);
+    } else if (h.floatTimer > 0) {
+      h.rig.billboardMat.color.setHex(0xfce7f3);
+    } else if (h.overchargeTimer > 0) {
+      h.rig.billboardMat.color.setHex(0xfef08a);
+    } else {
+      h.rig.billboardMat.color.setHex(0xffffff);
     }
 
     if (h.reloading) {
@@ -867,8 +1088,15 @@ export class FragEngine {
       }
     }
 
-    // Movement vector
-    const moveSpeed = spec.speed * (h.overchargeTimer > 0 ? 1.28 : 1.0);
+    // Slow check if standing in enemy toxic slime puddle
+    let speedMult = h.overchargeTimer > 0 ? 1.28 : 1.0;
+    for (const pd of this.puddles) {
+      if (pd.team !== h.team && Math.hypot(h.pos.x - pd.pos.x, h.pos.z - pd.pos.z) <= pd.radius && Math.abs(h.pos.y - pd.pos.y) < 1.2) {
+        speedMult *= 0.68;
+      }
+    }
+
+    const moveSpeed = spec.speed * speedMult;
     let wantsFire = false;
     let wantsJump = false;
 
@@ -886,34 +1114,47 @@ export class FragEngine {
       _vA.set(0, 0, 0).addScaledVector(_vDir, fwd).addScaledVector(_vRight, strafe);
       if (_vA.lengthSq() > 0.001) _vA.normalize().multiplyScalar(moveSpeed);
 
-      h.vel.x = THREE.MathUtils.damp(h.vel.x, _vA.x, 14, dt);
-      h.vel.z = THREE.MathUtils.damp(h.vel.z, _vA.z, 14, dt);
+      const accel = h.onGround ? 15 : 6.5;
+      h.vel.x = THREE.MathUtils.damp(h.vel.x, _vA.x, accel, dt);
+      h.vel.z = THREE.MathUtils.damp(h.vel.z, _vA.z, accel, dt);
 
-      // Check reticle lock for auto-fire assist
+      // Subtle camera roll banking on strafe
+      this.cameraRoll = THREE.MathUtils.damp(this.cameraRoll, -strafe * 0.025, 10, dt);
+
+      // Dynamic cutout lean tilt
+      h.rig.spritePivot.rotation.z = THREE.MathUtils.damp(h.rig.spritePivot.rotation.z, -strafe * 0.09, 10, dt);
+
       this.targetLocked = this.checkReticleOnEnemy(h);
       wantsFire = this.mouseDown || this.keys.has('KeyJ') || (this.autoFire && this.targetLocked);
     } else {
       const aiRes = this.computeAi(h, dt, moveSpeed);
       wantsFire = aiRes.wantsFire;
       wantsJump = aiRes.wantsJump;
+      h.rig.spritePivot.rotation.z = THREE.MathUtils.damp(h.rig.spritePivot.rotation.z, -h.vel.x * 0.008, 8, dt);
     }
 
-    // Dash override
     if (h.dashTimer > 0) {
       h.dashTimer -= dt;
-      h.vel.x = h.dashDir.x * 27;
-      h.vel.z = h.dashDir.z * 27;
+      h.vel.x = h.dashDir.x * 28;
+      h.vel.z = h.dashDir.z * 28;
     }
 
-    // Jump & gravity
-    if (wantsJump && h.onGround) {
-      h.vel.y = 11.2;
+    // Jump / Vlad Bat Float physics
+    h.wasOnGround = h.onGround;
+    if (h.floatTimer > 0) {
+      const targetHover = 5.4 + Math.sin(this.elapsed * 4.5) * 0.45;
+      h.vel.y = THREE.MathUtils.damp(h.vel.y, (targetHover - h.pos.y) * 4.5, 6, dt);
       h.onGround = false;
+    } else {
+      if (wantsJump && h.onGround) {
+        h.vel.y = 11.8;
+        h.onGround = false;
+        h.squash = 1.24;
+      }
+      h.vel.y -= 28 * dt;
     }
-    h.vel.y -= 28 * dt;
 
-    // Move & collide horizontally
-    const r = 0.65;
+    const r = 0.72;
     let nx = h.pos.x + h.vel.x * dt;
     let nz = h.pos.z + h.vel.z * dt;
     const ny = h.pos.y + h.vel.y * dt;
@@ -921,9 +1162,8 @@ export class FragEngine {
     nx = THREE.MathUtils.clamp(nx, -ARENA_HALF_W + r, ARENA_HALF_W - r);
     nz = THREE.MathUtils.clamp(nz, -ARENA_HALF_L + r, ARENA_HALF_L - r);
 
-    // Resolve horizontal obstacle AABBs
     for (const ob of ARENA_OBSTACLES) {
-      if (h.pos.y >= ob.maxY - 0.18) continue; // standing on top
+      if (h.pos.y >= ob.maxY - 0.18) continue;
       if (ob.walkableTop && this.isOnRampApproach(nx, nz, ob)) continue;
       if (nx + r > ob.minX && nx - r < ob.maxX && nz + r > ob.minZ && nz - r < ob.maxZ) {
         const penL = nx + r - ob.minX;
@@ -938,7 +1178,6 @@ export class FragEngine {
       }
     }
 
-    // Resolve structure cylinder collision
     for (const s of this.structures) {
       if (!s.alive) continue;
       const dx = nx - s.pos.x;
@@ -952,9 +1191,11 @@ export class FragEngine {
       }
     }
 
-    // Ground height check (ramps + mid bridge)
     const groundY = this.groundHeightAt(nx, nz, h.pos.y);
     if (ny <= groundY) {
+      if (!h.wasOnGround && h.vel.y < -6) {
+        h.squash = 0.78; // crisp landing squash!
+      }
       h.pos.y = groundY;
       h.vel.y = 0;
       h.onGround = true;
@@ -966,85 +1207,85 @@ export class FragEngine {
     h.pos.x = nx;
     h.pos.z = nz;
 
-    // Jump pads check
+    // Jump pads launch physics
     for (const jp of ARENA_JUMP_PADS) {
-      if (h.pos.y <= 0.45 && Math.hypot(h.pos.x - jp.x, h.pos.z - jp.z) <= jp.radius) {
+      if (h.pos.y <= 0.5 && Math.hypot(h.pos.x - jp.x, h.pos.z - jp.z) <= jp.radius) {
         h.vel.y = jp.boostY;
         h.onGround = false;
-        this.spawnRing(jp.x, 0.25, jp.z, 0xf59e0b, 2.8, 0.35);
+        h.squash = 1.32;
+        this.spawnRing(jp.x, 0.28, jp.z, 0xfacc15, 3.0, 0.36);
         if (isPlayer) gameAudio.playJumpPad();
       }
     }
 
-    // Pickups check
+    // Pickups
     for (const pk of this.pickups) {
       if (!pk.active) continue;
-      if (Math.hypot(h.pos.x - pk.pos.x, h.pos.z - pk.pos.z) < 1.9 && Math.abs(h.pos.y - pk.pos.y) < 1.8) {
+      if (Math.hypot(h.pos.x - pk.pos.x, h.pos.z - pk.pos.z) < 2.0 && Math.abs(h.pos.y - pk.pos.y) < 1.9) {
         if (pk.kind === 'med' && h.hp < h.maxHp) {
-          h.hp = Math.min(h.maxHp, h.hp + 60);
+          h.hp = Math.min(h.maxHp, h.hp + 65);
           pk.active = false;
-          pk.respawnTimer = 11;
+          pk.respawnTimer = 10.5;
           pk.mesh.visible = false;
-          this.spawnRing(pk.pos.x, pk.pos.y + 0.14, pk.pos.z, 0x10b981, 2.2, 0.35);
+          this.spawnRing(pk.pos.x, pk.pos.y + 0.14, pk.pos.z, 0x22c55e, 2.4, 0.35);
           if (isPlayer) gameAudio.playPickup();
         } else if (pk.kind === 'overcharge') {
-          h.overchargeTimer = 7.5;
+          h.overchargeTimer = 8.0;
           pk.active = false;
-          pk.respawnTimer = 16;
+          pk.respawnTimer = 15;
           pk.mesh.visible = false;
-          this.spawnRing(pk.pos.x, pk.pos.y + 0.14, pk.pos.z, 0xf59e0b, 2.6, 0.4);
+          this.spawnRing(pk.pos.x, pk.pos.y + 0.14, pk.pos.z, 0xfacc15, 2.8, 0.4);
           if (isPlayer) gameAudio.playPickup();
         }
       }
     }
 
-    // Fire weapon
+    // Fire gun!
     if (wantsFire && !h.reloading && h.fireCooldown <= 0) {
       this.fireWeapon(h, isPlayer, isMatch);
     }
 
-    // Animate rig
+    // Apply bouncy cutout animation + squash/stretch
     h.rig.root.position.copy(h.pos);
-    h.rig.root.rotation.y = h.yaw;
-    h.rig.root.visible = !(isPlayer && this.cameraMode === 'first');
-
+    h.squash = THREE.MathUtils.damp(h.squash, 1, 14, dt);
     const horizSpeed = Math.hypot(h.vel.x, h.vel.z);
+    let bobY = 0;
     if (horizSpeed > 0.6 && h.onGround) {
       h.walkCycle += dt * horizSpeed * 1.15;
-      const swing = Math.sin(h.walkCycle) * 0.58;
-      h.rig.legL.rotation.x = swing;
-      h.rig.legR.rotation.x = -swing;
-      h.rig.body.position.y = Math.abs(Math.sin(h.walkCycle)) * 0.08;
-    } else {
-      h.rig.legL.rotation.x = THREE.MathUtils.damp(h.rig.legL.rotation.x, 0, 12, dt);
-      h.rig.legR.rotation.x = THREE.MathUtils.damp(h.rig.legR.rotation.x, 0, 12, dt);
-      h.rig.body.position.y = THREE.MathUtils.damp(h.rig.body.position.y, 0, 12, dt);
+      bobY = Math.abs(Math.sin(h.walkCycle)) * 0.14;
+    } else if (h.floatTimer > 0) {
+      bobY = Math.sin(this.elapsed * 5) * 0.16;
     }
 
-    h.rig.armR.rotation.x = h.pitch * 0.6 + h.recoil * 0.3;
-    h.rig.weapon.position.z = -0.45 + h.recoil * 0.16;
+    h.rig.spritePivot.position.y = bobY;
+    const invSq = 1 / Math.sqrt(Math.max(0.5, h.squash));
+    h.rig.spritePivot.scale.set(invSq, h.squash, 1);
+
+    // Keep ground shadow anchored flush to terrain below even when jumping/floating
+    const shScale = THREE.MathUtils.clamp(1 - (h.pos.y - groundY) * 0.08, 0.42, 1.0);
+    h.rig.shadowMesh.position.y = groundY - h.pos.y + 0.03;
+    h.rig.shadowMesh.scale.setScalar(shScale);
+    h.rig.teamRing.position.y = groundY - h.pos.y + 0.05;
+    h.rig.selectRing.position.y = groundY - h.pos.y + 0.065;
+    h.rig.overchargeAura.position.y = groundY - h.pos.y + 0.08;
   }
 
   private computeAi(h: HeroEntity, dt: number, moveSpeed: number): { wantsFire: boolean; wantsJump: boolean } {
     const spec = HERO_SPECS[h.heroId];
     const enemyTeam: Team = h.team === 'blue' ? 'red' : 'blue';
 
-    // Find closest enemy hero or living structure
     let targetPos: THREE.Vector3 | null = null;
-    let targetIsHero = false;
     let bestScore = Infinity;
 
     for (const e of this.heroes) {
       if (e.team !== enemyTeam || !e.alive) continue;
       const d = h.pos.distanceTo(e.pos);
-      if (d < 40 && d < bestScore) {
+      if (d < 42 && d < bestScore) {
         bestScore = d;
         targetPos = e.pos;
-        targetIsHero = true;
       }
     }
 
-    // Also evaluate enemy structures (bunkers prioritized before core)
     let objStruct: StructureEntity | null = null;
     let objDist = Infinity;
     const enemyBunkersAlive = this.structures.some((s) => s.team === enemyTeam && s.kind === 'bunker' && s.alive);
@@ -1058,11 +1299,8 @@ export class FragEngine {
       }
     }
 
-    if (!targetPos && objStruct) {
-      targetPos = objStruct.pos;
-    }
+    if (!targetPos && objStruct) targetPos = objStruct.pos;
 
-    // Periodically pick a tactical movement goal
     h.aiThinkTimer -= dt;
     h.strafeTimer -= dt;
     if (h.strafeTimer <= 0) {
@@ -1072,7 +1310,6 @@ export class FragEngine {
 
     if (h.aiThinkTimer <= 0) {
       h.aiThinkTimer = 0.55 + Math.random() * 0.35;
-      // Low HP? grab nearby active medkit
       if (h.hp < h.maxHp * 0.42) {
         let bestMed: PickupEntity | null = null;
         let bestMedD = 26;
@@ -1084,11 +1321,8 @@ export class FragEngine {
             bestMed = pk;
           }
         }
-        if (bestMed) {
-          h.aiTargetPos.copy(bestMed.pos);
-        } else if (objStruct) {
-          h.aiTargetPos.copy(objStruct.pos);
-        }
+        if (bestMed) h.aiTargetPos.copy(bestMed.pos);
+        else if (objStruct) h.aiTargetPos.copy(objStruct.pos);
       } else if (objStruct) {
         h.aiTargetPos.set(
           objStruct.pos.x + (Math.random() - 0.5) * 6,
@@ -1100,7 +1334,6 @@ export class FragEngine {
       }
     }
 
-    // Movement vector toward goal
     _vA.subVectors(h.aiTargetPos, h.pos);
     _vA.y = 0;
     const distToGoal = _vA.length();
@@ -1108,36 +1341,33 @@ export class FragEngine {
 
     let desiredX = _vA.x;
     let desiredZ = _vA.z;
-
     let wantsFire = false;
     let wantsJump = false;
 
     if (targetPos) {
       const dx = targetPos.x - h.pos.x;
-      const dy = targetPos.y + 1.1 - (h.pos.y + 1.35);
+      const dy = targetPos.y + 1.2 - (h.pos.y + 1.4);
       const dz = targetPos.z - h.pos.z;
       const dist = Math.hypot(dx, dz);
       const desiredYaw = Math.atan2(-dx, -dz);
       const diffYaw = Math.atan2(Math.sin(desiredYaw - h.yaw), Math.cos(desiredYaw - h.yaw));
       h.yaw += diffYaw * Math.min(1, dt * 6.5);
-      h.pitch = THREE.MathUtils.clamp(Math.atan2(dy, Math.max(1, dist)), -0.35, 0.35);
+      h.pitch = THREE.MathUtils.clamp(Math.atan2(dy, Math.max(1, dist)), -0.45, 0.45);
 
       const hasLos = this.hasLineOfSight(h.pos, targetPos);
-      if (dist < spec.range * 0.92 && Math.abs(diffYaw) < 0.24 && hasLos) {
+      if (dist < spec.range * 0.92 && Math.abs(diffYaw) < 0.25 && hasLos) {
         wantsFire = true;
       }
 
-      // Strafe in combat & hold preferred range
-      const prefRange = h.heroId === 'aegis' ? 11 : h.heroId === 'viper' ? 28 : 17;
+      const prefRange = h.heroId === 'dan' ? 14 : h.heroId === 'longshot' ? 30 : 20;
       if (dist < prefRange && hasLos) {
         const rightX = Math.cos(h.yaw) * h.strafeSign;
         const rightZ = -Math.sin(h.yaw) * h.strafeSign;
-        desiredX = rightX * 0.85 - (dx / Math.max(1, dist)) * 0.2;
-        desiredZ = rightZ * 0.85 - (dz / Math.max(1, dist)) * 0.2;
+        desiredX = rightX * 0.85 - (dx / Math.max(1, dist)) * 0.18;
+        desiredZ = rightZ * 0.85 - (dz / Math.max(1, dist)) * 0.18;
       }
 
-      // Occasionally use AI ability
-      if (h.abilityCooldown <= 0 && hasLos && dist < 24 && Math.random() < dt * 0.45) {
+      if (h.abilityCooldown <= 0 && hasLos && dist < 26 && Math.random() < dt * 0.42) {
         this.activateAbility(h, false);
       }
     } else if (distToGoal > 1) {
@@ -1146,13 +1376,12 @@ export class FragEngine {
       h.yaw += diffYaw * Math.min(1, dt * 5.0);
     }
 
-    // Stuck detection: nudge perpendicular or jump
     h.stuckTimer += dt;
     if (h.stuckTimer > 0.7) {
-      if (h.pos.distanceTo(h.lastCheckPos) < 1.1 && targetIsHero === false) {
+      if (h.pos.distanceTo(h.lastCheckPos) < 1.1) {
         h.strafeSign *= -1;
         h.aiTargetPos.x = THREE.MathUtils.clamp(h.pos.x + h.strafeSign * 10, -24, 24);
-        wantsJump = Math.random() < 0.4;
+        wantsJump = Math.random() < 0.42;
       }
       h.lastCheckPos.copy(h.pos);
       h.stuckTimer = 0;
@@ -1170,47 +1399,47 @@ export class FragEngine {
     h.abilityCooldown = spec.abilityCooldown;
     if (isPlayer) gameAudio.playAbility();
 
-    if (h.heroId === 'blaze') {
-      // Jet Dash forward
-      const fx = -Math.sin(h.yaw);
-      const fz = -Math.cos(h.yaw);
-      h.dashDir.set(fx, 0, fz).normalize();
+    const dmgBoost = this.getDmgBoost(h);
+
+    if (h.heroId === 'dan') {
+      // Turbo Boost: forward dash + burst self heal!
+      h.dashDir.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw)).normalize();
       h.dashTimer = 0.28;
-      this.spawnBurst(h.pos.x, h.pos.y + 1.0, h.pos.z, 0xf59e0b, 14, 7);
-      if (isPlayer) this.cameraShake = 0.28;
-    } else if (h.heroId === 'aegis') {
-      // Deployable Front Energy Shield
-      h.shieldTimer = 4.6;
-      this.spawnRing(h.pos.x, h.pos.y + 0.14, h.pos.z, 0x06b6d4, 3.2, 0.45);
-    } else if (h.heroId === 'viper') {
-      // High-power Piercing Rail Shot
-      this.fireShot(h, 88, 0.0, 115, 0x10b981, true, isPlayer, true);
-      if (isPlayer) this.cameraShake = 0.42;
-    } else {
-      // Nova Shockwave Blast around self
-      const blastR = 8.5;
-      this.spawnRing(h.pos.x, h.pos.y + 0.25, h.pos.z, 0xa855f7, blastR, 0.42);
-      this.spawnBurst(h.pos.x, h.pos.y + 1.1, h.pos.z, 0xa855f7, 22, 12);
-      gameAudio.playExplosion(false);
-      if (isPlayer) this.cameraShake = 0.45;
-      const dmg = 58 * (h.overchargeTimer > 0 ? 1.35 : 1);
-      for (const e of this.heroes) {
-        if (e.team === h.team || !e.alive) continue;
-        const d = e.pos.distanceTo(h.pos);
-        if (d <= blastR) {
-          this.damageHero(e, Math.round(dmg * (1 - d / (blastR * 1.4))), h, true, isPlayer);
-          _vB.subVectors(e.pos, h.pos).setY(0).normalize();
-          e.vel.addScaledVector(_vB, 14);
-          e.vel.y = 6.5;
-        }
+      h.hp = Math.min(h.maxHp, h.hp + 45);
+      h.squash = 1.25;
+      this.spawnBurst(h.pos.x, h.pos.y + 1.1, h.pos.z, 0xef4444, 14, 8);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0x22c55e, 2.8, 0.35);
+      if (isPlayer) this.cameraShake = 0.25;
+    } else if (h.heroId === 'vlad') {
+      // Bat Float: levitate high above arena with crimson ring!
+      h.floatTimer = 3.8;
+      h.vel.y = 12.5;
+      this.spawnBurst(h.pos.x, h.pos.y + 1.2, h.pos.z, 0xec4899, 18, 9);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xfacc15, 3.4, 0.45);
+    } else if (h.heroId === 'longshot') {
+      // Wall Pierce: massive golden rail beam straight through walls!
+      this.fireShot(h, Math.round(98 * dmgBoost), 0.0, 125, 0xfacc15, true, isPlayer, true);
+      if (isPlayer) {
+        this.cameraShake = 0.45;
+        this.shotKick = 1.0;
       }
-      for (const s of this.structures) {
-        if (s.team === h.team || !s.alive) continue;
-        if (s.pos.distanceTo(h.pos) <= blastR + s.radius) {
-          this.damageStructure(s, Math.round(dmg), h, true);
-        }
+    } else {
+      // Slimer Toxic Barrage: launches 3 bouncing slime bombs!
+      for (const offset of [-0.16, 0, 0.16]) {
+        this.spawnSlimeProjectile(h, isPlayer, Math.round(44 * dmgBoost), offset, 6.0);
+      }
+      if (isPlayer) {
+        this.cameraShake = 0.36;
+        this.shotKick = 0.9;
       }
     }
+  }
+
+  private getDmgBoost(h: HeroEntity): number {
+    const lvl = h.team === 'blue' ? getLevelBonus(this.profile.cardLevels[h.heroId]) : 1;
+    const modeBoost = this.mode === 'suddendeath' ? 2.0 : 1.0;
+    const oc = h.overchargeTimer > 0 ? 1.35 : 1.0;
+    return lvl * modeBoost * oc;
   }
 
   private startReload(h: HeroEntity): void {
@@ -1229,37 +1458,16 @@ export class FragEngine {
 
     h.ammo -= 1;
     h.fireCooldown = 1 / spec.fireRate;
-    h.recoil = 1.0;
+    h.squash = 0.93;
+    if (isPlayer) this.shotKick = 1.0;
+    if (h.ammo === 0) this.startReload(h);
 
-    if (h.ammo === 0) {
-      this.startReload(h);
-    }
+    if (isMatch) gameAudio.playShoot(h.heroId, isPlayer);
 
-    if (isMatch) {
-      gameAudio.playShoot(h.heroId, isPlayer);
-    }
-
-    const dmgBoost = h.overchargeTimer > 0 ? 1.35 : 1.0;
-    const baseDmg = Math.round(spec.damage * dmgBoost);
+    const baseDmg = Math.round(spec.damage * this.getDmgBoost(h));
 
     if (spec.projectileSpeed > 0) {
-      // Plasma orb projectile (Nova)
-      h.rig.muzzlePoint.getWorldPosition(_vA);
-      const dir = this.computeAimDirection(h, isPlayer, spec.spread);
-      const mat = new THREE.MeshBasicMaterial({ color: h.team === 'blue' ? 0xc084fc : 0xfb7185 });
-      const mesh = new THREE.Mesh(this.projGeo, mat);
-      mesh.position.copy(_vA);
-      this.scene.add(mesh);
-      this.projectiles.push({
-        team: h.team,
-        ownerId: h.id,
-        pos: _vA.clone(),
-        vel: dir.clone().multiplyScalar(spec.projectileSpeed),
-        damage: baseDmg,
-        splashRadius: spec.splashRadius,
-        life: 2.2,
-        mesh,
-      });
+      this.spawnSlimeProjectile(h, isPlayer, baseDmg, 0, spec.splashRadius);
     } else {
       for (let p = 0; p < spec.pellets; p++) {
         this.fireShot(
@@ -1276,14 +1484,52 @@ export class FragEngine {
     }
 
     if (isPlayer) {
-      this.cameraShake = Math.max(this.cameraShake, h.heroId === 'blaze' ? 0.08 : 0.22);
+      this.cameraShake = Math.max(this.cameraShake, h.heroId === 'dan' ? 0.08 : 0.22);
     }
+  }
+
+  private spawnSlimeProjectile(
+    h: HeroEntity,
+    isPlayer: boolean,
+    damage: number,
+    yawOffset: number,
+    splashRadius: number
+  ): void {
+    const spec = HERO_SPECS[h.heroId];
+    const startPos = _vA.set(h.pos.x, h.pos.y + 1.55, h.pos.z);
+    const dir = this.computeAimDirection(h, isPlayer, spec.spread).clone();
+    if (yawOffset !== 0) {
+      dir.applyAxisAngle(THREE.Object3D.DEFAULT_UP, yawOffset);
+    }
+    const mat = new THREE.MeshStandardMaterial({
+      color: h.team === 'blue' ? 0x22c55e : 0xfb7185,
+      emissive: h.team === 'blue' ? 0x16a34a : 0xe11d48,
+      emissiveIntensity: 0.75,
+      roughness: 0.15,
+    });
+    const mesh = new THREE.Mesh(this.projGeo, mat);
+    mesh.position.copy(startPos);
+    this.scene.add(mesh);
+
+    const vel = dir.multiplyScalar(spec.projectileSpeed);
+    vel.y += 4.2; // juicy arc!
+
+    this.projectiles.push({
+      team: h.team,
+      ownerId: h.id,
+      pos: startPos.clone(),
+      vel,
+      damage,
+      splashRadius,
+      bouncesLeft: spec.bounces ?? 2,
+      life: 2.8,
+      mesh,
+    });
   }
 
   private computeAimDirection(h: HeroEntity, isPlayer: boolean, spread: number): THREE.Vector3 {
     const out = _vDir;
     if (isPlayer) {
-      // Aim through the center of the camera crosshair
       this.camera.getWorldDirection(out);
     } else {
       out.set(
@@ -1306,19 +1552,17 @@ export class FragEngine {
     const spec = HERO_SPECS[player.heroId];
     for (const e of this.heroes) {
       if (e.team === player.team || !e.alive) continue;
-      _vB.set(e.pos.x, e.pos.y + 1.15, e.pos.z).sub(origin);
+      _vB.set(e.pos.x, e.pos.y + 1.25, e.pos.z).sub(origin);
       const t = _vB.dot(_vDir);
       if (t < 2 || t > spec.range) continue;
-      const perpSq = _vB.lengthSq() - t * t;
-      if (perpSq < 1.35 * 1.35) return true;
+      if (_vB.lengthSq() - t * t < 1.45 * 1.45) return true;
     }
     for (const s of this.structures) {
       if (s.team === player.team || !s.alive) continue;
-      _vB.set(s.pos.x, s.pos.y + 2.0, s.pos.z).sub(origin);
+      _vB.set(s.pos.x, s.pos.y + 2.1, s.pos.z).sub(origin);
       const t = _vB.dot(_vDir);
       if (t < 2 || t > spec.range) continue;
-      const perpSq = _vB.lengthSq() - t * t;
-      if (perpSq < (s.radius + 0.6) * (s.radius + 0.6)) return true;
+      if (_vB.lengthSq() - t * t < (s.radius + 0.65) * (s.radius + 0.65)) return true;
     }
     return false;
   }
@@ -1333,59 +1577,72 @@ export class FragEngine {
     isPlayer: boolean,
     isMatch: boolean
   ): void {
-    h.rig.muzzlePoint.getWorldPosition(_vA);
-    const origin = isPlayer ? this.camera.position : _vA;
+    const muzzleWorld = _vA.set(
+      h.pos.x - Math.sin(h.yaw) * 0.9,
+      h.pos.y + 1.48,
+      h.pos.z - Math.cos(h.yaw) * 0.9
+    );
+    const origin = isPlayer ? this.camera.position : muzzleWorld;
     const dir = this.computeAimDirection(h, isPlayer, spread);
 
     let closestT = range;
-    let hitType: 'none' | 'obstacle' | 'hero' | 'structure' | 'shield' = 'none';
+    let hitType: 'none' | 'obstacle' | 'hero' | 'structure' | 'prop' = 'none';
     let hitHero: HeroEntity | null = null;
     let hitStruct: StructureEntity | null = null;
+    let hitProp: PhysicsProp | null = null;
 
-    // Obstacle AABB check
-    for (const ob of ARENA_OBSTACLES) {
-      const t = this.rayBoxIntersect(origin, dir, ob);
-      if (t !== null && t > 0.3 && t < closestT) {
-        closestT = t;
-        hitType = 'obstacle';
+    if (!pierce) {
+      for (const ob of ARENA_OBSTACLES) {
+        const t = this.rayBoxIntersect(origin, dir, ob);
+        if (t !== null && t > 0.3 && t < closestT) {
+          closestT = t;
+          hitType = 'obstacle';
+        }
       }
     }
 
-    // Enemy heroes & deployable shields
+    for (const p of this.props) {
+      const t = this.raySphereIntersect(origin, dir, p.pos.x, p.pos.y, p.pos.z, p.radius + 0.15);
+      if (t !== null && t > 0.3 && t < closestT) {
+        closestT = t;
+        hitType = 'prop';
+        hitProp = p;
+        hitHero = null;
+        hitStruct = null;
+      }
+    }
+
     for (const e of this.heroes) {
       if (e.team === h.team || !e.alive) continue;
-      // Check Aegis front shield
-      if (e.shieldTimer > 0 && !pierce) {
-        const shieldPosX = e.pos.x - Math.sin(e.yaw) * 1.9;
-        const shieldPosZ = e.pos.z - Math.cos(e.yaw) * 1.9;
-        const tS = this.raySphereIntersect(origin, dir, shieldPosX, e.pos.y + 1.3, shieldPosZ, 1.85);
-        if (tS !== null && tS > 0.3 && tS < closestT) {
-          closestT = tS;
-          hitType = 'shield';
-        }
-      }
-      const t = this.raySphereIntersect(origin, dir, e.pos.x, e.pos.y + 1.15, e.pos.z, 1.05);
+      const t = this.raySphereIntersect(origin, dir, e.pos.x, e.pos.y + 1.25, e.pos.z, 1.15);
       if (t !== null && t > 0.3 && (pierce || t < closestT)) {
         if (pierce && isMatch) {
           this.damageHero(e, damage, h, true, isPlayer);
+          // Knockback impulse!
+          e.vel.addScaledVector(dir, 9);
         } else {
           closestT = t;
           hitType = 'hero';
           hitHero = e;
           hitStruct = null;
+          hitProp = null;
         }
       }
     }
 
-    // Enemy structures
     for (const s of this.structures) {
       if (s.team === h.team || !s.alive) continue;
-      const t = this.raySphereIntersect(origin, dir, s.pos.x, s.pos.y + s.height * 0.45, s.pos.z, s.radius + 0.35);
-      if (t !== null && t > 0.3 && t < closestT) {
-        closestT = t;
-        hitType = 'structure';
-        hitStruct = s;
-        hitHero = null;
+      const t = this.raySphereIntersect(origin, dir, s.pos.x, s.pos.y + s.height * 0.45, s.pos.z, s.radius + 0.4);
+      if (t !== null && t > 0.3 && (pierce || t < closestT)) {
+        if (pierce && isMatch) {
+          this.damageStructure(s, damage, h, isPlayer);
+        } else {
+          closestT = t;
+          hitType = 'structure';
+          hitStruct = s;
+          hitHero = null;
+          hitProp = null;
+        }
       }
     }
 
@@ -1393,24 +1650,29 @@ export class FragEngine {
     const endY = origin.y + dir.y * closestT;
     const endZ = origin.z + dir.z * closestT;
 
-    // Spawn crisp tracer beam from muzzle to impact point
-    this.spawnBeam(_vA.x, _vA.y, _vA.z, endX, endY, endZ, beamColor, pierce ? 2.4 : 1.0);
+    if (h.heroId !== 'dan' || Math.random() < 0.5) {
+      this.spawnBurst(muzzleWorld.x, muzzleWorld.y, muzzleWorld.z, beamColor, 3, 4.0);
+    }
+    this.spawnBeam(muzzleWorld.x, muzzleWorld.y, muzzleWorld.z, endX, endY, endZ, beamColor, pierce ? 3.2 : 1.55);
 
     if (hitType === 'hero' && hitHero) {
-      const crit = endY > hitHero.pos.y + 1.65;
+      const crit = endY > hitHero.pos.y + 1.8;
       if (isMatch) {
-        this.damageHero(hitHero, crit ? Math.round(damage * 1.45) : damage, h, crit, isPlayer);
+        const dealt = crit ? Math.round(damage * 1.45) : damage;
+        this.damageHero(hitHero, dealt, h, crit, isPlayer);
+        hitHero.vel.addScaledVector(dir, h.heroId === 'longshot' ? 7 : 2.5);
       }
-      this.spawnBurst(endX, endY, endZ, beamColor, 6, 6);
+      this.spawnBurst(endX, endY, endZ, beamColor, 6, 7);
     } else if (hitType === 'structure' && hitStruct) {
-      if (isMatch) {
-        this.damageStructure(hitStruct, damage, h, isPlayer);
-      }
-      this.spawnBurst(endX, endY, endZ, beamColor, 5, 5);
-    } else if (hitType === 'shield') {
-      this.spawnBurst(endX, endY, endZ, 0x38bdf8, 8, 6);
+      if (isMatch) this.damageStructure(hitStruct, damage, h, isPlayer);
+      this.spawnBurst(endX, endY, endZ, beamColor, 5, 6);
+    } else if (hitType === 'prop' && hitProp) {
+      hitProp.vel.addScaledVector(dir, 14);
+      hitProp.vel.y += 4.5;
+      hitProp.angVel.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+      this.spawnBurst(endX, endY, endZ, 0xfacc15, 5, 6);
     } else if (hitType === 'obstacle') {
-      this.spawnBurst(endX, endY, endZ, 0xfef3c7, 4, 4);
+      this.spawnBurst(endX, endY, endZ, 0xfef3c7, 4, 5);
     }
   }
 
@@ -1422,22 +1684,21 @@ export class FragEngine {
 
     const hpPct = s.hp / s.maxHp;
     s.rig.hpRing.scale.setScalar(0.65 + hpPct * 0.35);
-    s.rig.hpRingMat.opacity = 0.45 + hpPct * 0.45;
+    s.rig.hpRingMat.opacity = 0.45 + hpPct * 0.5;
 
     if (s.hitFlash > 0) {
       s.hitFlash -= dt;
-      s.rig.coreMat.emissiveIntensity = s.hitFlash > 0 ? 1.8 : s.kind === 'core' ? 0.9 : 0.45;
+      s.rig.coreMat.emissiveIntensity = s.hitFlash > 0 ? 1.9 : s.kind === 'core' ? 1.0 : 0.58;
     }
 
     if (s.kind === 'core') {
       if (s.rig.crystal) {
-        s.rig.crystal.rotation.y += dt * 1.1;
-        s.rig.crystal.position.y = 3.85 + Math.sin(this.elapsed * 2.2) * 0.28;
+        s.rig.crystal.rotation.y += dt * 1.15;
+        s.rig.crystal.position.y = 4.05 + Math.sin(this.elapsed * 2.2) * 0.3;
       }
       if (s.rig.haloA) s.rig.haloA.rotation.z += dt * 0.9;
-      if (s.rig.haloB) s.rig.haloB.rotation.x += dt * 1.2;
+      if (s.rig.haloB) s.rig.haloB.rotation.x += dt * 1.25;
     } else if (s.rig.turret) {
-      // Bunker turret targets nearest enemy hero within 24m
       const enemyTeam: Team = s.team === 'blue' ? 'red' : 'blue';
       let target: HeroEntity | null = null;
       let bestD = 24;
@@ -1460,10 +1721,8 @@ export class FragEngine {
           s.fireCooldown = 1.05;
           s.rig.muzzlePoint.getWorldPosition(_vA);
           const color = s.team === 'blue' ? 0x38bdf8 : 0xfb7185;
-          this.spawnBeam(_vA.x, _vA.y, _vA.z, target.pos.x, target.pos.y + 1.1, target.pos.z, color, 1.3);
-          if (isMatch) {
-            this.damageHero(target, 11, null, false, false);
-          }
+          this.spawnBeam(_vA.x, _vA.y, _vA.z, target.pos.x, target.pos.y + 1.2, target.pos.z, color, 1.35);
+          if (isMatch) this.damageHero(target, 11, null, false, false);
         }
       } else {
         s.rig.turret.rotation.y += dt * 0.45;
@@ -1481,7 +1740,15 @@ export class FragEngine {
     if (!target.alive) return;
     target.hp -= amount;
     target.hitFlash = 0.09;
-    if (attacker) attacker.damageDealt += amount;
+    target.squash = 0.9;
+    if (attacker) {
+      attacker.damageDealt += amount;
+      // Vlad's signature life drain!
+      const ls = HERO_SPECS[attacker.heroId].lifesteal;
+      if (ls && attacker.alive) {
+        attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.round(amount * ls));
+      }
+    }
 
     const targetIsPlayer = this.phase === 'playing' && this.heroes[this.controlledIdx]?.id === target.id;
     if (targetIsPlayer) {
@@ -1490,7 +1757,7 @@ export class FragEngine {
     }
 
     if (attackerIsPlayer) {
-      this.projectPopup(target.pos.x, target.pos.y + 2.2, target.pos.z, amount, crit, crit ? '#facc15' : '#ffffff');
+      this.projectPopup(target.pos.x, target.pos.y + 2.55, target.pos.z, amount, crit, crit ? '#facc15' : '#ffffff');
       gameAudio.playHit(crit);
       this.cb.onHitMarker(crit, target.hp <= 0);
     }
@@ -1501,8 +1768,8 @@ export class FragEngine {
       target.deaths += 1;
       target.respawnTimer = 4.2;
       target.rig.root.visible = false;
-      this.spawnBurst(target.pos.x, target.pos.y + 1.1, target.pos.z, target.team === 'blue' ? 0x38bdf8 : 0xfb7185, 22, 11);
-      this.spawnRing(target.pos.x, target.pos.y + 0.2, target.pos.z, target.team === 'blue' ? 0x38bdf8 : 0xfb7185, 3.0, 0.4);
+      this.spawnBurst(target.pos.x, target.pos.y + 1.2, target.pos.z, target.team === 'blue' ? 0x38bdf8 : 0xfb7185, 22, 12);
+      this.spawnRing(target.pos.x, target.pos.y + 0.2, target.pos.z, target.team === 'blue' ? 0x38bdf8 : 0xfb7185, 3.2, 0.4);
 
       if (target.team === 'red') {
         this.blueKills += 1;
@@ -1521,7 +1788,7 @@ export class FragEngine {
 
       this.pushKillFeed({
         id: this.nextId++,
-        killerName: attacker ? HERO_SPECS[attacker.heroId].name : 'Bunker Turret',
+        killerName: attacker ? HERO_SPECS[attacker.heroId].name : 'Bunker',
         killerTeam: target.team === 'red' ? 'blue' : 'red',
         victimName: HERO_SPECS[target.heroId].name,
         victimTeam: target.team,
@@ -1543,7 +1810,7 @@ export class FragEngine {
     if (attacker) attacker.damageDealt += amount;
 
     if (attackerIsPlayer) {
-      this.projectPopup(s.pos.x, s.pos.y + s.height + 0.5, s.pos.z, amount, false, '#fde047');
+      this.projectPopup(s.pos.x, s.pos.y + s.height + 0.6, s.pos.z, amount, false, '#fde047');
       gameAudio.playHit(false);
       this.cb.onHitMarker(false, s.hp <= 0);
     }
@@ -1553,9 +1820,9 @@ export class FragEngine {
       s.alive = false;
       s.rig.root.visible = false;
       gameAudio.playExplosion(true);
-      this.cameraShake = Math.max(this.cameraShake, 0.55);
-      this.spawnBurst(s.pos.x, s.pos.y + 2.2, s.pos.z, s.team === 'blue' ? 0x38bdf8 : 0xfb7185, 34, 15);
-      this.spawnRing(s.pos.x, 0.3, s.pos.z, 0xf59e0b, s.kind === 'core' ? 12 : 7, 0.65);
+      this.cameraShake = Math.max(this.cameraShake, 0.58);
+      this.spawnBurst(s.pos.x, s.pos.y + 2.4, s.pos.z, s.team === 'blue' ? 0x38bdf8 : 0xfb7185, 36, 16);
+      this.spawnRing(s.pos.x, 0.3, s.pos.z, 0xfacc15, s.kind === 'core' ? 13 : 7.5, 0.65);
 
       const pts = s.kind === 'core' ? SCORE_CORE : SCORE_BUNKER;
       if (s.team === 'red') {
@@ -1567,9 +1834,9 @@ export class FragEngine {
 
       this.pushKillFeed({
         id: this.nextId++,
-        killerName: attacker ? HERO_SPECS[attacker.heroId].name : 'Team',
+        killerName: attacker ? HERO_SPECS[attacker.heroId].name : 'Squad',
         killerTeam: s.team === 'red' ? 'blue' : 'red',
-        victimName: s.kind === 'core' ? 'Base Core' : 'Bunker',
+        victimName: s.kind === 'core' ? 'Core' : 'Bunker',
         victimTeam: s.team,
         kind: s.kind,
         timestamp: this.elapsed,
@@ -1589,15 +1856,18 @@ export class FragEngine {
     const idx = HERO_ORDER.indexOf(h.heroId);
     const spawn = h.team === 'blue' ? BLUE_SPAWNS[idx] : RED_SPAWNS[idx];
     const spec = HERO_SPECS[h.heroId];
+    const lvl = h.team === 'blue' ? this.profile.cardLevels[h.heroId] : 1;
+    h.maxHp = Math.round(spec.maxHp * getLevelBonus(lvl));
     h.pos.set(spawn[0], 0, spawn[1]);
     h.vel.set(0, 0, 0);
     h.yaw = h.team === 'blue' ? 0 : Math.PI;
-    h.hp = spec.maxHp;
+    h.hp = h.maxHp;
     h.ammo = spec.magSize;
     h.reloading = false;
+    h.floatTimer = 0;
     h.alive = true;
     h.rig.root.visible = true;
-    this.spawnRing(h.pos.x, 0.14, h.pos.z, h.team === 'blue' ? 0x38bdf8 : 0xfb7185, 2.2, 0.35);
+    this.spawnRing(h.pos.x, 0.14, h.pos.z, h.team === 'blue' ? 0x38bdf8 : 0xfb7185, 2.4, 0.36);
   }
 
   private finishMatch(result: 'victory' | 'defeat'): void {
@@ -1610,17 +1880,21 @@ export class FragEngine {
     }
     gameAudio.playVictory(result === 'victory');
 
-    const playerElims = this.heroes
-      .filter((h) => h.team === 'blue')
-      .reduce((acc, h) => acc + h.kills, 0);
-    this.stats = {
-      bestScore: Math.max(this.stats.bestScore, this.blueScore),
-      wins: this.stats.wins + (result === 'victory' ? 1 : 0),
-      matches: this.stats.matches + 1,
-      totalElims: this.stats.totalElims + playerElims,
+    const playerElims = this.heroes.filter((h) => h.team === 'blue').reduce((acc, h) => acc + h.kills, 0);
+    const coinReward = result === 'victory' ? 160 : 50;
+    const trophyDelta = this.mode === 'practice' ? 0 : result === 'victory' ? 30 : -10;
+    this.profile = {
+      ...this.profile,
+      trophies: Math.max(0, this.profile.trophies + trophyDelta),
+      coins: this.profile.coins + coinReward,
+      gems: this.profile.gems + (result === 'victory' ? 5 : 0),
+      bestScore: Math.max(this.profile.bestScore, this.blueScore),
+      wins: this.profile.wins + (result === 'victory' ? 1 : 0),
+      matches: this.profile.matches + 1,
+      totalElims: this.profile.totalElims + playerElims,
     };
-    saveMatchStats(this.stats);
-    this.cb.onStatsUpdate(this.stats);
+    saveProfile(this.profile);
+    this.cb.onProfileUpdate(this.profile);
     this.emitHud();
   }
 
@@ -1628,11 +1902,26 @@ export class FragEngine {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
-      p.vel.y -= 9.5 * dt; // subtle arc
+      p.vel.y -= 20 * dt; // true gravity arc!
       p.pos.addScaledVector(p.vel, dt);
       p.mesh.position.copy(p.pos);
 
-      let explode = p.life <= 0 || p.pos.y <= this.groundHeightAt(p.pos.x, p.pos.z, p.pos.y + 0.5);
+      let explode = p.life <= 0;
+
+      // Floor bounce physics for Slimer's globs!
+      const floorY = this.groundHeightAt(p.pos.x, p.pos.z, p.pos.y + 0.5) + 0.4;
+      if (p.pos.y <= floorY) {
+        p.pos.y = floorY;
+        if (p.bouncesLeft > 0) {
+          p.bouncesLeft -= 1;
+          p.vel.y = Math.abs(p.vel.y) * 0.58;
+          p.vel.x *= 0.85;
+          p.vel.z *= 0.85;
+          gameAudio.playBounce();
+        } else {
+          explode = true;
+        }
+      }
 
       if (!explode) {
         for (const ob of ARENA_OBSTACLES) {
@@ -1650,7 +1939,7 @@ export class FragEngine {
       if (!explode) {
         for (const e of this.heroes) {
           if (e.team === p.team || !e.alive) continue;
-          if (Math.hypot(p.pos.x - e.pos.x, p.pos.z - e.pos.z) < 1.15 && Math.abs(p.pos.y - (e.pos.y + 1.1)) < 1.4) {
+          if (Math.hypot(p.pos.x - e.pos.x, p.pos.z - e.pos.z) < 1.25 && Math.abs(p.pos.y - (e.pos.y + 1.2)) < 1.5) {
             explode = true;
             break;
           }
@@ -1670,22 +1959,60 @@ export class FragEngine {
       if (explode) {
         const owner = this.heroes.find((h) => h.id === p.ownerId) || null;
         const ownerIsPlayer = isMatch && this.heroes[this.controlledIdx]?.id === p.ownerId;
-        this.spawnBurst(p.pos.x, Math.max(0.2, p.pos.y), p.pos.z, 0xa855f7, 14, 9);
-        this.spawnRing(p.pos.x, Math.max(0.15, p.pos.y * 0.2), p.pos.z, 0xc084fc, p.splashRadius, 0.35);
+        const fxColor = p.team === 'blue' ? 0x22c55e : 0xfb7185;
+        this.spawnBurst(p.pos.x, Math.max(0.2, p.pos.y), p.pos.z, fxColor, 16, 10);
+        this.spawnRing(p.pos.x, Math.max(0.15, p.pos.y * 0.15), p.pos.z, fxColor, p.splashRadius, 0.4);
+
+        // Leave a toxic slow/damage puddle on the pitch!
+        const py = this.groundHeightAt(p.pos.x, p.pos.z, p.pos.y + 0.5) + 0.06;
+        const pudMesh = new THREE.Mesh(
+          new THREE.CircleGeometry(p.splashRadius * 0.72, 22),
+          new THREE.MeshBasicMaterial({
+            color: fxColor,
+            transparent: true,
+            opacity: 0.45,
+            depthWrite: false,
+          })
+        );
+        pudMesh.rotation.x = -Math.PI / 2;
+        pudMesh.position.set(p.pos.x, py, p.pos.z);
+        this.scene.add(pudMesh);
+        this.puddles.push({
+          team: p.team,
+          ownerId: p.ownerId,
+          pos: new THREE.Vector3(p.pos.x, py, p.pos.z),
+          radius: p.splashRadius * 0.72,
+          life: 4.5,
+          tickTimer: 0.5,
+          mesh: pudMesh,
+        });
+
+        // Push nearby physics barrels!
+        for (const bp of this.props) {
+          const d = bp.pos.distanceTo(p.pos);
+          if (d < p.splashRadius + 2.5) {
+            _vB.subVectors(bp.pos, p.pos).normalize();
+            bp.vel.addScaledVector(_vB, 14);
+            bp.vel.y += 7;
+          }
+        }
+
         if (isMatch) {
           if (ownerIsPlayer) gameAudio.playExplosion(false);
           for (const e of this.heroes) {
             if (e.team === p.team || !e.alive) continue;
             const d = e.pos.distanceTo(p.pos);
             if (d <= p.splashRadius) {
-              const falloff = 1 - (d / p.splashRadius) * 0.45;
+              const falloff = 1 - (d / p.splashRadius) * 0.4;
               this.damageHero(e, Math.round(p.damage * falloff), owner, false, ownerIsPlayer);
+              _vB.subVectors(e.pos, p.pos).setY(0).normalize();
+              e.vel.addScaledVector(_vB, 12);
+              e.vel.y = Math.max(e.vel.y, 5.5);
             }
           }
           for (const s of this.structures) {
             if (s.team === p.team || !s.alive) continue;
-            const d = s.pos.distanceTo(p.pos);
-            if (d <= p.splashRadius + s.radius) {
+            if (s.pos.distanceTo(p.pos) <= p.splashRadius + s.radius) {
               this.damageStructure(s, p.damage, owner, ownerIsPlayer);
             }
           }
@@ -1693,6 +2020,33 @@ export class FragEngine {
         this.scene.remove(p.mesh);
         (p.mesh.material as THREE.Material).dispose();
         this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private updatePuddles(dt: number, isMatch: boolean): void {
+    for (let i = this.puddles.length - 1; i >= 0; i--) {
+      const pd = this.puddles[i];
+      pd.life -= dt;
+      pd.tickTimer -= dt;
+      if (pd.life <= 0) {
+        this.scene.remove(pd.mesh);
+        pd.mesh.geometry.dispose();
+        (pd.mesh.material as THREE.Material).dispose();
+        this.puddles.splice(i, 1);
+        continue;
+      }
+      (pd.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(0.45, pd.life * 0.25);
+      if (isMatch && pd.tickTimer <= 0) {
+        pd.tickTimer = 0.55;
+        const owner = this.heroes.find((h) => h.id === pd.ownerId) || null;
+        const isPl = this.heroes[this.controlledIdx]?.id === pd.ownerId;
+        for (const e of this.heroes) {
+          if (e.team === pd.team || !e.alive) continue;
+          if (Math.hypot(e.pos.x - pd.pos.x, e.pos.z - pd.pos.z) <= pd.radius && Math.abs(e.pos.y - pd.pos.y) < 1.2) {
+            this.damageHero(e, 8, owner, false, isPl);
+          }
+        }
       }
     }
   }
@@ -1720,8 +2074,15 @@ export class FragEngine {
       } else {
         pt.vel.y -= pt.gravity * dt;
         pt.mesh.position.addScaledVector(pt.vel, dt);
-        pt.mesh.rotation.x += dt * 7;
-        pt.mesh.rotation.y += dt * 5;
+        // Floor bounce physics for debris chunks!
+        if (pt.mesh.position.y < 0.14) {
+          pt.mesh.position.y = 0.14;
+          pt.vel.y = -pt.vel.y * 0.44;
+          pt.vel.x *= 0.72;
+          pt.vel.z *= 0.72;
+        }
+        pt.mesh.rotation.x += pt.angVel.x * dt;
+        pt.mesh.rotation.y += pt.angVel.y * dt;
         const s = pt.scale0 * (pt.life / pt.maxLife);
         pt.mesh.scale.setScalar(Math.max(0.01, s));
       }
@@ -1737,7 +2098,7 @@ export class FragEngine {
       } else {
         const t = 1 - r.life / r.maxLife;
         r.mesh.scale.setScalar(0.25 + t * r.maxScale);
-        (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.9;
+        (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.92;
       }
     }
   }
@@ -1745,39 +2106,35 @@ export class FragEngine {
   private spawnBeam(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, color: number, thick = 1): void {
     const dist = Math.hypot(x2 - x1, y2 - y1, z2 - z1);
     if (dist < 0.2) return;
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-    });
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.94, depthWrite: false });
     const mesh = new THREE.Mesh(this.beamGeo, mat);
     mesh.position.set((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2);
     mesh.scale.set(thick, thick, dist);
     mesh.lookAt(x2, y2, z2);
     this.scene.add(mesh);
-    this.beams.push({ mesh, life: 0.085, maxLife: 0.085 });
+    this.beams.push({ mesh, life: 0.09, maxLife: 0.09 });
   }
 
   private spawnBurst(x: number, y: number, z: number, color: number, count: number, speed: number): void {
-    if (this.particles.length > 90) return;
+    if (this.particles.length > 96) return;
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({ color });
       const mesh = new THREE.Mesh(this.particleGeo, mat);
       mesh.position.set(x, y, z);
-      const scale0 = 0.65 + Math.random() * 0.9;
+      const scale0 = 0.65 + Math.random() * 0.95;
       mesh.scale.setScalar(scale0);
       this.scene.add(mesh);
       this.particles.push({
         mesh,
         vel: new THREE.Vector3(
           (Math.random() - 0.5) * speed * 1.4,
-          Math.random() * speed * 1.1 + 1.5,
+          Math.random() * speed * 1.15 + 2,
           (Math.random() - 0.5) * speed * 1.4
         ),
-        life: 0.35 + Math.random() * 0.32,
-        maxLife: 0.67,
-        gravity: 20,
+        angVel: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
+        life: 0.42 + Math.random() * 0.36,
+        maxLife: 0.78,
+        gravity: 22,
         scale0,
       });
     }
@@ -1788,7 +2145,7 @@ export class FragEngine {
       color,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(this.ringGeo, mat);
@@ -1809,36 +2166,30 @@ export class FragEngine {
     const sinP = Math.sin(this.pitchSmoothed);
     const cosP = Math.cos(this.pitchSmoothed);
 
-    const shakeX = (Math.random() - 0.5) * this.cameraShake * 0.35;
-    const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.35;
+    const shakeX = (Math.random() - 0.5) * this.cameraShake * 0.36;
+    const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.36;
 
     if (this.cameraMode === 'first') {
-      _camPos.set(h.pos.x + shakeX, h.pos.y + 1.72 + shakeY, h.pos.z);
-      _camTarget.set(
-        _camPos.x - sinY * cosP * 20,
-        _camPos.y + sinP * 20,
-        _camPos.z - cosY * cosP * 20
-      );
+      _camPos.set(h.pos.x + shakeX, h.pos.y + 1.82 + shakeY, h.pos.z);
+      _camTarget.set(_camPos.x - sinY * cosP * 20, _camPos.y + sinP * 20, _camPos.z - cosY * cosP * 20);
       this.camera.position.copy(_camPos);
       this.camera.lookAt(_camTarget);
     } else {
-      // Crisp FRAG-style 3rd-person over-the-shoulder camera
-      const dist = 5.4;
-      const rightOff = 1.1;
+      const dist = 5.9;
+      const rightOff = 1.15;
       const rightX = cosY;
       const rightZ = -sinY;
 
       _camTarget.set(
         h.pos.x + rightX * rightOff - sinY * 14,
-        h.pos.y + 1.85 + sinP * 14,
+        h.pos.y + 1.9 + sinP * 14,
         h.pos.z + rightZ * rightOff - cosY * 14
       );
       _camPos.set(
         h.pos.x + rightX * rightOff + sinY * cosP * dist + shakeX,
-        Math.max(0.85, h.pos.y + 2.45 - sinP * dist * 0.72 + shakeY),
+        Math.max(0.95, h.pos.y + 2.65 - sinP * dist * 0.72 + shakeY),
         h.pos.z + rightZ * rightOff + cosY * cosP * dist
       );
-      // Keep camera inside arena perimeter
       _camPos.x = THREE.MathUtils.clamp(_camPos.x, -ARENA_HALF_W + 0.8, ARENA_HALF_W - 0.8);
       _camPos.z = THREE.MathUtils.clamp(_camPos.z, -ARENA_HALF_L + 0.8, ARENA_HALF_L - 0.8);
 
@@ -1846,7 +2197,9 @@ export class FragEngine {
       this.camera.lookAt(_camTarget);
     }
 
-    const targetFov = h.dashTimer > 0 ? 74 : h.overchargeTimer > 0 ? 67 : this.cameraMode === 'first' ? 68 : 62;
+    this.camera.rotateZ(this.cameraRoll);
+
+    const targetFov = h.dashTimer > 0 ? 75 : h.floatTimer > 0 ? 69 : h.overchargeTimer > 0 ? 67 : this.cameraMode === 'first' ? 68 : 62;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 10, dt);
       this.camera.updateProjectionMatrix();
@@ -1855,20 +2208,19 @@ export class FragEngine {
 
   private updateCameraTitle(): void {
     const a = this.elapsed * 0.14;
-    const radius = 38;
-    this.camera.position.set(Math.sin(a) * radius, 21 + Math.sin(a * 1.4) * 3, Math.cos(a) * (radius + 6));
-    this.camera.lookAt(0, 1.5, 0);
+    const radius = 40;
+    this.camera.position.set(Math.sin(a) * radius, 22 + Math.sin(a * 1.3) * 3, Math.cos(a) * (radius + 6));
+    this.camera.lookAt(0, 1.8, 0);
   }
 
   private updateCameraEnd(): void {
     const a = this.elapsed * 0.2;
-    this.camera.position.set(Math.sin(a) * 40, 22, Math.cos(a) * 42);
-    this.camera.lookAt(0, 1.8, 0);
+    this.camera.position.set(Math.sin(a) * 42, 23, Math.cos(a) * 44);
+    this.camera.lookAt(0, 2.0, 0);
   }
 
   private groundHeightAt(x: number, z: number, currentY: number): number {
     let h = 0;
-    // Check ramps
     for (const r of ARENA_RAMPS) {
       if (Math.abs(x - r.x) <= r.width / 2 && Math.abs(z - r.z) <= r.length / 2) {
         const t = r.dirZ === -1
@@ -1877,13 +2229,10 @@ export class FragEngine {
         h = Math.max(h, THREE.MathUtils.clamp(t, 0, 1) * r.height);
       }
     }
-    // Check walkable bridge top
     for (const ob of ARENA_OBSTACLES) {
       if (!ob.walkableTop) continue;
       if (x >= ob.minX - 0.15 && x <= ob.maxX + 0.15 && z >= ob.minZ - 0.15 && z <= ob.maxZ + 0.15) {
-        if (currentY >= ob.maxY - 0.85) {
-          h = Math.max(h, ob.maxY);
-        }
+        if (currentY >= ob.maxY - 0.85) h = Math.max(h, ob.maxY);
       }
     }
     return h;
@@ -1911,40 +2260,29 @@ export class FragEngine {
   private rayBoxIntersect(origin: THREE.Vector3, dir: THREE.Vector3, box: { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number }): number | null {
     let tmin = -Infinity;
     let tmax = Infinity;
-
     if (Math.abs(dir.x) > 1e-6) {
       const tx1 = (box.minX - origin.x) / dir.x;
       const tx2 = (box.maxX - origin.x) / dir.x;
       tmin = Math.max(tmin, Math.min(tx1, tx2));
       tmax = Math.min(tmax, Math.max(tx1, tx2));
     } else if (origin.x < box.minX || origin.x > box.maxX) return null;
-
     if (Math.abs(dir.y) > 1e-6) {
       const ty1 = (box.minY - origin.y) / dir.y;
       const ty2 = (box.maxY - origin.y) / dir.y;
       tmin = Math.max(tmin, Math.min(ty1, ty2));
       tmax = Math.min(tmax, Math.max(ty1, ty2));
     } else if (origin.y < box.minY || origin.y > box.maxY) return null;
-
     if (Math.abs(dir.z) > 1e-6) {
       const tz1 = (box.minZ - origin.z) / dir.z;
       const tz2 = (box.maxZ - origin.z) / dir.z;
       tmin = Math.max(tmin, Math.min(tz1, tz2));
       tmax = Math.min(tmax, Math.max(tz1, tz2));
     } else if (origin.z < box.minZ || origin.z > box.maxZ) return null;
-
     if (tmax < Math.max(0, tmin)) return null;
     return tmin >= 0 ? tmin : tmax;
   }
 
-  private raySphereIntersect(
-    origin: THREE.Vector3,
-    dir: THREE.Vector3,
-    cx: number,
-    cy: number,
-    cz: number,
-    r: number
-  ): number | null {
+  private raySphereIntersect(origin: THREE.Vector3, dir: THREE.Vector3, cx: number, cy: number, cz: number, r: number): number | null {
     const ocX = origin.x - cx;
     const ocY = origin.y - cy;
     const ocZ = origin.z - cz;
@@ -1979,8 +2317,8 @@ export class FragEngine {
     for (let i = 0; i < this.heroes.length; i++) {
       const hero = this.heroes[i];
       if (!hero.alive || i === this.controlledIdx) continue;
-      if (this.camera.position.distanceTo(hero.pos) > 52) continue;
-      _vC.set(hero.pos.x, hero.pos.y + 2.55, hero.pos.z).project(this.camera);
+      if (this.camera.position.distanceTo(hero.pos) > 54) continue;
+      _vC.set(hero.pos.x, hero.pos.y + hero.rig.baseHeight + 0.35, hero.pos.z).project(this.camera);
       if (_vC.z > 1 || _vC.x < -0.95 || _vC.x > 0.95 || _vC.y < -0.95 || _vC.y > 0.95) continue;
       markers.push({
         id: hero.id,
@@ -1995,7 +2333,7 @@ export class FragEngine {
 
     for (const s of this.structures) {
       if (!s.alive) continue;
-      _vC.set(s.pos.x, s.pos.y + (s.kind === 'core' ? 6.4 : 4.4), s.pos.z).project(this.camera);
+      _vC.set(s.pos.x, s.pos.y + (s.kind === 'core' ? 6.6 : 4.5), s.pos.z).project(this.camera);
       if (_vC.z > 1 || _vC.x < -0.95 || _vC.x > 0.95 || _vC.y < -0.95 || _vC.y > 0.95) continue;
       markers.push({
         id: s.id,
@@ -2019,12 +2357,11 @@ export class FragEngine {
     const totalPlayerDeaths = blueSquad.reduce((a, b) => a + b.deaths, 0);
     const totalPlayerDamage = blueSquad.reduce((a, b) => a + b.damageDealt, 0);
     const anyBlueAlive = blueSquad.some((h) => h.alive);
-    const soonestRespawn = anyBlueAlive
-      ? 0
-      : Math.max(0, ...blueSquad.map((h) => h.respawnTimer));
+    const soonestRespawn = anyBlueAlive ? 0 : Math.max(0, ...blueSquad.map((h) => h.respawnTimer));
 
     this.cb.onHudUpdate({
       phase: this.phase,
+      mode: this.mode,
       timeRemaining: this.timeRemaining,
       blueScore: this.blueScore,
       redScore: this.redScore,
@@ -2038,6 +2375,7 @@ export class FragEngine {
       controlledName: spec.name,
       controlledRole: spec.role,
       weaponName: spec.weaponName,
+      weaponImg: spec.assets.gun || '',
       abilityName: spec.abilityName,
       hp: Math.ceil(active.hp),
       maxHp: active.maxHp,
@@ -2047,7 +2385,8 @@ export class FragEngine {
       reloadPct: active.reloading ? 1 - active.reloadTimer / spec.reloadTime : 1,
       abilityCooldownPct: Math.max(0, Math.min(1, 1 - active.abilityCooldown / spec.abilityCooldown)),
       overcharged: active.overchargeTimer > 0,
-      shieldActive: active.shieldTimer > 0,
+      floating: active.floatTimer > 0,
+      shotKick: this.shotKick,
       pointerLocked: this.pointerLocked,
       autoFire: this.autoFire,
       cameraMode: this.cameraMode,
@@ -2061,6 +2400,8 @@ export class FragEngine {
           heroId: h.heroId,
           name: hs.name,
           role: hs.role,
+          rarity: hs.rarity,
+          level: this.profile.cardLevels[h.heroId],
           hp: Math.ceil(h.hp),
           maxHp: h.maxHp,
           alive: h.alive,
@@ -2069,6 +2410,9 @@ export class FragEngine {
           kills: h.kills,
           abilityReadyPct: Math.max(0, Math.min(1, 1 - h.abilityCooldown / hs.abilityCooldown)),
           accentHex: hs.accentHex,
+          cardGradFrom: hs.cardGradFrom,
+          cardGradTo: hs.cardGradTo,
+          portrait: hs.assets.portrait,
           keyHint: hs.keyHint,
         };
       }),
@@ -2102,16 +2446,12 @@ export class FragEngine {
     dom.removeEventListener('webglcontextrestored', this.onContextRestored);
 
     this.scene.traverse((obj) => {
-      if ((obj as THREE.Mesh).geometry) {
-        (obj as THREE.Mesh).geometry.dispose();
-      }
+      if ((obj as THREE.Mesh).geometry) (obj as THREE.Mesh).geometry.dispose();
       const mat = (obj as THREE.Mesh).material;
       if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
       else if (mat) mat.dispose();
     });
     this.renderer.dispose();
-    if (dom.parentElement === this.container) {
-      this.container.removeChild(dom);
-    }
+    if (dom.parentElement === this.container) this.container.removeChild(dom);
   }
 }

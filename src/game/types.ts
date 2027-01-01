@@ -1,20 +1,40 @@
 export type Team = 'blue' | 'red';
 
-export type HeroClassId = 'blaze' | 'aegis' | 'viper' | 'nova';
+export type HeroClassId = 'dan' | 'vlad' | 'longshot' | 'slimer';
+
+export type GalleryHeroId = HeroClassId | 'baron' | 'brute';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'victory' | 'defeat';
 
 export type CameraMode = 'third' | 'first';
 
+export type MatchMode = 'classic' | 'suddendeath' | 'practice';
+
+export type CardRarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export interface HeroAssetsPaths {
+  portrait: string;
+  art: string;
+  front?: string;
+  back?: string;
+  side?: string;
+  gun?: string;
+}
+
 export interface HeroSpec {
-  id: HeroClassId;
+  id: GalleryHeroId;
   name: string;
+  title: string;
   role: string;
+  bio: string;
+  rarity: CardRarity;
+  hasGun: boolean;
   weaponName: string;
   abilityName: string;
+  abilityDesc: string;
   maxHp: number;
   speed: number;
-  fireRate: number; // shots per second
+  fireRate: number;
   damage: number;
   pellets: number;
   spread: number;
@@ -24,108 +44,244 @@ export interface HeroSpec {
   abilityCooldown: number;
   projectileSpeed: number; // 0 = hitscan
   splashRadius: number;
+  bounces?: number;
+  lifesteal?: number;
   accentHex: string;
   accentNum: number;
+  cardGradFrom: string;
+  cardGradTo: string;
   keyHint: string;
+  assets: HeroAssetsPaths;
 }
 
 export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
-  blaze: {
-    id: 'blaze',
-    name: 'Blaze',
-    role: 'Assault',
-    weaponName: 'Pulse Rifle',
-    abilityName: 'Jet Dash',
-    maxHp: 145,
-    speed: 10.6,
-    fireRate: 6.2,
+  dan: {
+    id: 'dan',
+    name: 'Dan',
+    title: 'Dual Gunner',
+    role: 'Attack',
+    bio: '3-time FRAG champion wielding dual rapid-fire red pistols.',
+    rarity: 'rare',
+    hasGun: true,
+    weaponName: 'Dual Blasters',
+    abilityName: 'Turbo Boost',
+    abilityDesc: 'Dash forward and recover 45 HP.',
+    maxHp: 155,
+    speed: 11.4,
+    fireRate: 7.2,
     damage: 16,
+    pellets: 2,
+    spread: 0.028,
+    range: 62,
+    magSize: 32,
+    reloadTime: 1.25,
+    abilityCooldown: 5.0,
+    projectileSpeed: 0,
+    splashRadius: 0,
+    accentHex: '#ef4444',
+    accentNum: 0xef4444,
+    cardGradFrom: '#f97316',
+    cardGradTo: '#dc2626',
+    keyHint: '1',
+    assets: {
+      portrait: '/assets/heroes/dan_portrait.png',
+      art: '/assets/heroes/dan_art.png',
+      front: '/assets/heroes/dan_front.png',
+      back: '/assets/heroes/dan_back.png',
+      side: '/assets/heroes/dan_side.png',
+      gun: '/assets/heroes/dan_gun.png',
+    },
+  },
+  vlad: {
+    id: 'vlad',
+    name: 'Vlad',
+    title: 'Immortal Sniper',
+    role: 'Wildcard',
+    bio: 'Drains life from enemies and floats above the arena.',
+    rarity: 'legendary',
+    hasGun: true,
+    weaponName: 'Vamp Rifle',
+    abilityName: 'Bat Float',
+    abilityDesc: 'Levitate high and drain life with every shot.',
+    maxHp: 140,
+    speed: 10.6,
+    fireRate: 1.9,
+    damage: 42,
     pellets: 1,
-    spread: 0.018,
-    range: 72,
-    magSize: 28,
-    reloadTime: 1.35,
-    abilityCooldown: 4.5,
+    spread: 0.006,
+    range: 92,
+    magSize: 8,
+    reloadTime: 1.4,
+    abilityCooldown: 6.5,
+    projectileSpeed: 0,
+    splashRadius: 0,
+    lifesteal: 0.35,
+    accentHex: '#ec4899',
+    accentNum: 0xec4899,
+    cardGradFrom: '#facc15',
+    cardGradTo: '#db2777',
+    keyHint: '2',
+    assets: {
+      portrait: '/assets/heroes/vlad_portrait.png',
+      art: '/assets/heroes/vlad_art.png',
+      front: '/assets/heroes/vlad_front.png',
+      back: '/assets/heroes/vlad_back.png',
+      side: '/assets/heroes/vlad_side.png',
+      gun: '/assets/heroes/vlad_gun.png',
+    },
+  },
+  longshot: {
+    id: 'longshot',
+    name: 'Long Shot',
+    title: 'Cyber Pirate',
+    role: 'Camp',
+    bio: 'Cyber sniper whose rail shots pierce straight through cover.',
+    rarity: 'epic',
+    hasGun: true,
+    weaponName: 'Pirate Rail',
+    abilityName: 'Wall Pierce',
+    abilityDesc: 'Fire a massive beam piercing walls and shields.',
+    maxHp: 120,
+    speed: 10.2,
+    fireRate: 1.35,
+    damage: 58,
+    pellets: 1,
+    spread: 0.003,
+    range: 112,
+    magSize: 6,
+    reloadTime: 1.55,
+    abilityCooldown: 6.0,
     projectileSpeed: 0,
     splashRadius: 0,
     accentHex: '#f59e0b',
     accentNum: 0xf59e0b,
-    keyHint: '1',
-  },
-  aegis: {
-    id: 'aegis',
-    name: 'Aegis',
-    role: 'Tank',
-    weaponName: 'Twin Scatter',
-    abilityName: 'Aegis Wall',
-    maxHp: 245,
-    speed: 8.8,
-    fireRate: 1.65,
-    damage: 12,
-    pellets: 6,
-    spread: 0.085,
-    range: 34,
-    magSize: 8,
-    reloadTime: 1.7,
-    abilityCooldown: 8.0,
-    projectileSpeed: 0,
-    splashRadius: 0,
-    accentHex: '#06b6d4',
-    accentNum: 0x06b6d4,
-    keyHint: '2',
-  },
-  viper: {
-    id: 'viper',
-    name: 'Viper',
-    role: 'Marksman',
-    weaponName: 'Rail Carbine',
-    abilityName: 'Pierce Shot',
-    maxHp: 105,
-    speed: 11.4,
-    fireRate: 1.35,
-    damage: 46,
-    pellets: 1,
-    spread: 0.004,
-    range: 100,
-    magSize: 6,
-    reloadTime: 1.5,
-    abilityCooldown: 6.0,
-    projectileSpeed: 0,
-    splashRadius: 0,
-    accentHex: '#10b981',
-    accentNum: 0x10b981,
+    cardGradFrom: '#9333ea',
+    cardGradTo: '#f59e0b',
     keyHint: '3',
+    assets: {
+      portrait: '/assets/heroes/longshot_portrait.png',
+      art: '/assets/heroes/longshot_art.png',
+      front: '/assets/heroes/longshot_front.png',
+      back: '/assets/heroes/longshot_back.png',
+      side: '/assets/heroes/longshot_side.png',
+      gun: '/assets/heroes/longshot_gun.png',
+    },
   },
-  nova: {
-    id: 'nova',
-    name: 'Nova',
-    role: 'Blaster',
-    weaponName: 'Plasma Cannon',
-    abilityName: 'Shockwave',
-    maxHp: 130,
-    speed: 9.8,
-    fireRate: 1.55,
-    damage: 44,
+  slimer: {
+    id: 'slimer',
+    name: 'Slimer',
+    title: 'Toxin Blaster',
+    role: 'Defense',
+    bio: 'Fires bouncing slime bombs that burst into toxic puddles.',
+    rarity: 'epic',
+    hasGun: true,
+    weaponName: 'Slime Cannon',
+    abilityName: 'Toxic Barrage',
+    abilityDesc: 'Launch 3 bouncing slime bombs with big splash.',
+    maxHp: 195,
+    speed: 9.6,
+    fireRate: 1.75,
+    damage: 38,
     pellets: 1,
-    spread: 0.012,
+    spread: 0.015,
     range: 64,
-    magSize: 6,
-    reloadTime: 1.6,
+    magSize: 8,
+    reloadTime: 1.5,
     abilityCooldown: 6.5,
-    projectileSpeed: 36,
-    splashRadius: 4.8,
-    accentHex: '#a855f7',
-    accentNum: 0xa855f7,
+    projectileSpeed: 28,
+    splashRadius: 5.2,
+    bounces: 2,
+    accentHex: '#22c55e',
+    accentNum: 0x22c55e,
+    cardGradFrom: '#10b981',
+    cardGradTo: '#eab308',
     keyHint: '4',
+    assets: {
+      portrait: '/assets/heroes/slimer_portrait.png',
+      art: '/assets/heroes/slimer_art.png',
+      front: '/assets/heroes/slimer_front.png',
+      back: '/assets/heroes/slimer_back.png',
+      side: '/assets/heroes/slimer_side.png',
+      gun: '/assets/heroes/slimer_gun.png',
+    },
   },
 };
 
-export const HERO_ORDER: HeroClassId[] = ['blaze', 'aegis', 'viper', 'nova'];
+/** Non-gun heroes shown in Deck gallery only (locked per "only play character who has gun in image") */
+export const NON_GUN_GALLERY: HeroSpec[] = [
+  {
+    id: 'baron',
+    name: 'Baron Voodoo',
+    title: 'Revive Hacker',
+    role: 'Center',
+    bio: 'Uses a voodoo skull staff to revive allies. No gun equipped.',
+    rarity: 'legendary',
+    hasGun: false,
+    weaponName: 'Voodoo Staff',
+    abilityName: 'Reanimate',
+    abilityDesc: 'Non-gun hero — gallery preview only.',
+    maxHp: 160,
+    speed: 10.0,
+    fireRate: 0,
+    damage: 0,
+    pellets: 0,
+    spread: 0,
+    range: 0,
+    magSize: 0,
+    reloadTime: 0,
+    abilityCooldown: 0,
+    projectileSpeed: 0,
+    splashRadius: 0,
+    accentHex: '#a855f7',
+    accentNum: 0xa855f7,
+    cardGradFrom: '#7e22ce',
+    cardGradTo: '#22c55e',
+    keyHint: '-',
+    assets: {
+      portrait: '/assets/heroes/baron_portrait.png',
+      art: '/assets/heroes/baron_art.png',
+    },
+  },
+  {
+    id: 'brute',
+    name: 'Brutus',
+    title: 'Chain Brawler',
+    role: 'Melee',
+    bio: 'Massive shackled pit fighter. No gun equipped.',
+    rarity: 'rare',
+    hasGun: false,
+    weaponName: 'Iron Gauntlets',
+    abilityName: 'Ground Slam',
+    abilityDesc: 'Non-gun hero — gallery preview only.',
+    maxHp: 280,
+    speed: 8.6,
+    fireRate: 0,
+    damage: 0,
+    pellets: 0,
+    spread: 0,
+    range: 0,
+    magSize: 0,
+    reloadTime: 0,
+    abilityCooldown: 0,
+    projectileSpeed: 0,
+    splashRadius: 0,
+    accentHex: '#f97316',
+    accentNum: 0xf97316,
+    cardGradFrom: '#ea580c',
+    cardGradTo: '#be123c',
+    keyHint: '-',
+    assets: {
+      portrait: '/assets/heroes/brute_portrait.png',
+      art: '/assets/heroes/brute_art.png',
+    },
+  },
+];
 
-// Arena dimensions (playable floor spans x: [-30, 30], z: [-48, 48])
+export const HERO_ORDER: HeroClassId[] = ['dan', 'vlad', 'longshot', 'slimer'];
+
 export const ARENA_HALF_W = 30;
 export const ARENA_HALF_L = 48;
-export const MATCH_DURATION = 180; // 3 minutes
+export const MATCH_DURATION = 180;
 
 export const SCORE_ELIM = 150;
 export const SCORE_BUNKER = 400;
@@ -140,7 +296,7 @@ export interface AABB {
   minZ: number;
   maxZ: number;
   walkableTop?: boolean;
-  style?: 'wall' | 'cover' | 'pillar' | 'platform' | 'arch';
+  style?: 'wall' | 'cover' | 'pillar' | 'platform';
 }
 
 export interface RampDef {
@@ -150,7 +306,6 @@ export interface RampDef {
   width: number;
   length: number;
   height: number;
-  /** Direction along Z in which elevation climbs: +1 means climbs toward +Z, -1 toward -Z */
   dirZ: 1 | -1;
 }
 
@@ -162,7 +317,6 @@ export interface JumpPadDef {
   boostY: number;
 }
 
-// Symmetric tactical arena layout
 export const ARENA_PLATFORM: AABB = {
   id: 'mid-bridge',
   minX: -10,
@@ -181,19 +335,17 @@ export const ARENA_RAMPS: RampDef[] = [
 ];
 
 export const ARENA_JUMP_PADS: JumpPadDef[] = [
-  { id: 'jpad-west-b', x: -21, z: 6, radius: 1.9, boostY: 16.5 },
-  { id: 'jpad-east-b', x: 21, z: 6, radius: 1.9, boostY: 16.5 },
-  { id: 'jpad-west-r', x: -21, z: -6, radius: 1.9, boostY: 16.5 },
-  { id: 'jpad-east-r', x: 21, z: -6, radius: 1.9, boostY: 16.5 },
+  { id: 'jpad-west-b', x: -21, z: 7, radius: 2.0, boostY: 17.5 },
+  { id: 'jpad-east-b', x: 21, z: 7, radius: 2.0, boostY: 17.5 },
+  { id: 'jpad-west-r', x: -21, z: -7, radius: 2.0, boostY: 17.5 },
+  { id: 'jpad-east-r', x: 21, z: -7, radius: 2.0, boostY: 17.5 },
 ];
 
 export const ARENA_OBSTACLES: AABB[] = [
   ARENA_PLATFORM,
-  // Mid plaza flanking pillars
   { id: 'mid-p-w', minX: -16.5, maxX: -13.5, minY: 0, maxY: 4.4, minZ: -2.2, maxZ: 2.2, style: 'pillar' },
   { id: 'mid-p-e', minX: 13.5, maxX: 16.5, minY: 0, maxY: 4.4, minZ: -2.2, maxZ: 2.2, style: 'pillar' },
 
-  // Blue half tactical cover (z > 0)
   { id: 'cov-b-mid-w', minX: -11.5, maxX: -6.5, minY: 0, maxY: 2.1, minZ: 16.0, maxZ: 18.0, style: 'cover' },
   { id: 'cov-b-mid-e', minX: 6.5, maxX: 11.5, minY: 0, maxY: 2.1, minZ: 16.0, maxZ: 18.0, style: 'cover' },
   { id: 'cov-b-flank-w', minX: -24.5, maxX: -19.5, minY: 0, maxY: 2.8, minZ: 19.0, maxZ: 21.2, style: 'wall' },
@@ -201,7 +353,6 @@ export const ARENA_OBSTACLES: AABB[] = [
   { id: 'cov-b-base-l', minX: -9.5, maxX: -4.5, minY: 0, maxY: 2.0, minZ: 31.5, maxZ: 33.2, style: 'cover' },
   { id: 'cov-b-base-r', minX: 4.5, maxX: 9.5, minY: 0, maxY: 2.0, minZ: 31.5, maxZ: 33.2, style: 'cover' },
 
-  // Red half tactical cover (z < 0, mirrored)
   { id: 'cov-r-mid-w', minX: -11.5, maxX: -6.5, minY: 0, maxY: 2.1, minZ: -18.0, maxZ: -16.0, style: 'cover' },
   { id: 'cov-r-mid-e', minX: 6.5, maxX: 11.5, minY: 0, maxY: 2.1, minZ: -18.0, maxZ: -16.0, style: 'cover' },
   { id: 'cov-r-flank-w', minX: -24.5, maxX: -19.5, minY: 0, maxY: 2.8, minZ: -21.2, maxZ: -19.0, style: 'wall' },
@@ -215,14 +366,19 @@ export interface SquadMemberHud {
   heroId: HeroClassId;
   name: string;
   role: string;
+  rarity: CardRarity;
+  level: number;
   hp: number;
   maxHp: number;
   alive: boolean;
   respawnIn: number;
   isControlled: boolean;
   kills: number;
-  abilityReadyPct: number; // 0..1
+  abilityReadyPct: number;
   accentHex: string;
+  cardGradFrom: string;
+  cardGradTo: string;
+  portrait: string;
   keyHint: string;
 }
 
@@ -247,7 +403,7 @@ export interface KillFeedItem {
 
 export interface DamagePopup {
   id: number;
-  x: number; // px screen space
+  x: number;
   y: number;
   value: number;
   crit: boolean;
@@ -266,6 +422,7 @@ export interface WorldMarker {
 
 export interface HudSnapshot {
   phase: GamePhase;
+  mode: MatchMode;
   timeRemaining: number;
   blueScore: number;
   redScore: number;
@@ -279,6 +436,7 @@ export interface HudSnapshot {
   controlledName: string;
   controlledRole: string;
   weaponName: string;
+  weaponImg: string;
   abilityName: string;
   hp: number;
   maxHp: number;
@@ -286,9 +444,10 @@ export interface HudSnapshot {
   maxAmmo: number;
   reloading: boolean;
   reloadPct: number;
-  abilityCooldownPct: number; // 1 = ready
+  abilityCooldownPct: number;
   overcharged: boolean;
-  shieldActive: boolean;
+  floating: boolean;
+  shotKick: number;
   pointerLocked: boolean;
   autoFire: boolean;
   cameraMode: CameraMode;
@@ -297,38 +456,260 @@ export interface HudSnapshot {
   squad: SquadMemberHud[];
   structures: StructureHud[];
   killFeed: KillFeedItem[];
-  respawnOverlay: number; // seconds if all dead or switching
+  respawnOverlay: number;
 }
 
-export interface MatchStats {
+export interface HeroSkinDef {
+  id: string;
+  name: string;
+  rarity: CardRarity;
+  cssFilter: string;
+  auraHex: string;
+  unlockType: 'free' | 'coins' | 'gems' | 'event' | 'code';
+  cost?: number;
+  eventWinsReq?: number;
+  codeName?: string;
+}
+
+export const HERO_SKINS: Record<HeroClassId, HeroSkinDef[]> = {
+  dan: [
+    {
+      id: 'default',
+      name: 'Classic Red',
+      rarity: 'rare',
+      cssFilter: 'none',
+      auraHex: '#ef4444',
+      unlockType: 'free',
+    },
+    {
+      id: 'neon_champ',
+      name: 'Neon Champion',
+      rarity: 'legendary',
+      cssFilter: 'hue-rotate(195deg) saturate(1.4) brightness(1.08)',
+      auraHex: '#38bdf8',
+      unlockType: 'code',
+      codeName: 'FREESKIN',
+    },
+    {
+      id: 'gold_mvp',
+      name: 'Golden MVP',
+      rarity: 'epic',
+      cssFilter: 'hue-rotate(42deg) saturate(1.35) brightness(1.06)',
+      auraHex: '#facc15',
+      unlockType: 'coins',
+      cost: 250,
+    },
+  ],
+  vlad: [
+    {
+      id: 'default',
+      name: 'Night Wing',
+      rarity: 'legendary',
+      cssFilter: 'none',
+      auraHex: '#ec4899',
+      unlockType: 'free',
+    },
+    {
+      id: 'blood_gold',
+      name: 'Solar Baron',
+      rarity: 'legendary',
+      cssFilter: 'hue-rotate(36deg) saturate(1.45) brightness(1.08)',
+      auraHex: '#f59e0b',
+      unlockType: 'code',
+      codeName: 'SOLARIS',
+    },
+    {
+      id: 'frost_count',
+      name: 'Frost Fang',
+      rarity: 'epic',
+      cssFilter: 'hue-rotate(165deg) saturate(1.25) brightness(1.1)',
+      auraHex: '#22d3ee',
+      unlockType: 'gems',
+      cost: 30,
+    },
+  ],
+  longshot: [
+    {
+      id: 'default',
+      name: 'Cyber Corsair',
+      rarity: 'epic',
+      cssFilter: 'none',
+      auraHex: '#f59e0b',
+      unlockType: 'free',
+    },
+    {
+      id: 'phantom_teal',
+      name: 'Phantom Tide',
+      rarity: 'epic',
+      cssFilter: 'hue-rotate(140deg) saturate(1.35) brightness(1.05)',
+      auraHex: '#2dd4bf',
+      unlockType: 'event',
+      eventWinsReq: 1,
+    },
+    {
+      id: 'royal_ace',
+      name: 'Royal Admiral',
+      rarity: 'legendary',
+      cssFilter: 'hue-rotate(255deg) saturate(1.4) brightness(1.08)',
+      auraHex: '#c084fc',
+      unlockType: 'coins',
+      cost: 300,
+    },
+  ],
+  slimer: [
+    {
+      id: 'default',
+      name: 'Acid Hazard',
+      rarity: 'epic',
+      cssFilter: 'none',
+      auraHex: '#22c55e',
+      unlockType: 'free',
+    },
+    {
+      id: 'magma_ooze',
+      name: 'Magma Core',
+      rarity: 'epic',
+      cssFilter: 'hue-rotate(290deg) saturate(1.45) brightness(1.06)',
+      auraHex: '#fb923c',
+      unlockType: 'coins',
+      cost: 220,
+    },
+    {
+      id: 'hyper_plasma',
+      name: 'Hyper Plasma',
+      rarity: 'legendary',
+      cssFilter: 'hue-rotate(120deg) saturate(1.5) brightness(1.1)',
+      auraHex: '#a855f7',
+      unlockType: 'gems',
+      cost: 25,
+    },
+  ],
+};
+
+export interface GiftCodeDef {
+  code: string;
+  label: string;
+  coins?: number;
+  gems?: number;
+  skinUnlock?: { heroId: HeroClassId; skinId: string };
+}
+
+export const GIFT_CODES: GiftCodeDef[] = [
+  {
+    code: 'FREESKIN',
+    label: 'Unlocks Dan · Neon Champion skin FREE',
+    coins: 100,
+    skinUnlock: { heroId: 'dan', skinId: 'neon_champ' },
+  },
+  {
+    code: 'SOLARIS',
+    label: 'Unlocks Vlad · Solar Baron skin FREE',
+    gems: 15,
+    skinUnlock: { heroId: 'vlad', skinId: 'blood_gold' },
+  },
+  {
+    code: 'FRAGGO',
+    label: 'Starter Bundle: +250 Coins & +20 Gems',
+    coins: 250,
+    gems: 20,
+  },
+];
+
+export interface PlayerProfile {
+  trophies: number;
+  coins: number;
+  gems: number;
   bestScore: number;
   wins: number;
   matches: number;
   totalElims: number;
+  dailyClaimedDate: string;
+  cardLevels: Record<HeroClassId, number>;
+  unlockedSkins: Record<HeroClassId, string[]>;
+  equippedSkins: Record<HeroClassId, string>;
+  redeemedCodes: string[];
 }
 
-export const STATS_STORAGE_KEY = 'frag2_stats_v1';
+export const PROFILE_STORAGE_KEY = 'frag2_profile_v2';
 
-export function loadMatchStats(): MatchStats {
+export function defaultProfile(): PlayerProfile {
+  return {
+    trophies: 120,
+    coins: 450,
+    gems: 40,
+    bestScore: 0,
+    wins: 0,
+    matches: 0,
+    totalElims: 0,
+    dailyClaimedDate: '',
+    cardLevels: { dan: 1, vlad: 1, longshot: 1, slimer: 1 },
+    unlockedSkins: { dan: ['default'], vlad: ['default'], longshot: ['default'], slimer: ['default'] },
+    equippedSkins: { dan: 'default', vlad: 'default', longshot: 'default', slimer: 'default' },
+    redeemedCodes: [],
+  };
+}
+
+export function getHeroSkinDef(heroId: HeroClassId, skinId: string): HeroSkinDef {
+  const list = HERO_SKINS[heroId];
+  return list.find((s) => s.id === skinId) ?? list[0];
+}
+
+export function getEquippedSkin(profile: PlayerProfile, heroId: HeroClassId): HeroSkinDef {
+  return getHeroSkinDef(heroId, profile.equippedSkins?.[heroId] ?? 'default');
+}
+
+export function loadProfile(): PlayerProfile {
   try {
-    const raw = localStorage.getItem(STATS_STORAGE_KEY);
-    if (!raw) return { bestScore: 0, wins: 0, matches: 0, totalElims: 0 };
-    const parsed = JSON.parse(raw) as Partial<MatchStats>;
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!raw) return defaultProfile();
+    const p = JSON.parse(raw) as Partial<PlayerProfile>;
+    const def = defaultProfile();
     return {
-      bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
-      wins: typeof parsed.wins === 'number' ? parsed.wins : 0,
-      matches: typeof parsed.matches === 'number' ? parsed.matches : 0,
-      totalElims: typeof parsed.totalElims === 'number' ? parsed.totalElims : 0,
+      trophies: typeof p.trophies === 'number' ? p.trophies : def.trophies,
+      coins: typeof p.coins === 'number' ? p.coins : def.coins,
+      gems: typeof p.gems === 'number' ? p.gems : def.gems,
+      bestScore: typeof p.bestScore === 'number' ? p.bestScore : 0,
+      wins: typeof p.wins === 'number' ? p.wins : 0,
+      matches: typeof p.matches === 'number' ? p.matches : 0,
+      totalElims: typeof p.totalElims === 'number' ? p.totalElims : 0,
+      dailyClaimedDate: typeof p.dailyClaimedDate === 'string' ? p.dailyClaimedDate : '',
+      cardLevels: {
+        dan: p.cardLevels?.dan ?? 1,
+        vlad: p.cardLevels?.vlad ?? 1,
+        longshot: p.cardLevels?.longshot ?? 1,
+        slimer: p.cardLevels?.slimer ?? 1,
+      },
+      unlockedSkins: {
+        dan: Array.isArray(p.unlockedSkins?.dan) ? Array.from(new Set(['default', ...p.unlockedSkins!.dan])) : ['default'],
+        vlad: Array.isArray(p.unlockedSkins?.vlad) ? Array.from(new Set(['default', ...p.unlockedSkins!.vlad])) : ['default'],
+        longshot: Array.isArray(p.unlockedSkins?.longshot) ? Array.from(new Set(['default', ...p.unlockedSkins!.longshot])) : ['default'],
+        slimer: Array.isArray(p.unlockedSkins?.slimer) ? Array.from(new Set(['default', ...p.unlockedSkins!.slimer])) : ['default'],
+      },
+      equippedSkins: {
+        dan: typeof p.equippedSkins?.dan === 'string' ? p.equippedSkins.dan : 'default',
+        vlad: typeof p.equippedSkins?.vlad === 'string' ? p.equippedSkins.vlad : 'default',
+        longshot: typeof p.equippedSkins?.longshot === 'string' ? p.equippedSkins.longshot : 'default',
+        slimer: typeof p.equippedSkins?.slimer === 'string' ? p.equippedSkins.slimer : 'default',
+      },
+      redeemedCodes: Array.isArray(p.redeemedCodes) ? p.redeemedCodes : [],
     };
   } catch {
-    return { bestScore: 0, wins: 0, matches: 0, totalElims: 0 };
+    return defaultProfile();
   }
 }
 
-export function saveMatchStats(stats: MatchStats): void {
+export function saveProfile(profile: PlayerProfile): void {
   try {
-    localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(stats));
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
   } catch {
     // ignore storage errors
   }
+}
+
+export function getLevelBonus(level: number): number {
+  return 1 + (Math.max(1, level) - 1) * 0.1;
+}
+
+export function getUpgradeCost(level: number): number {
+  return 150 * Math.max(1, level);
 }

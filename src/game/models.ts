@@ -5,35 +5,43 @@ import {
   ARENA_JUMP_PADS,
   ARENA_OBSTACLES,
   ARENA_RAMPS,
+  HERO_ORDER,
   HERO_SPECS,
   type HeroClassId,
   type Team,
 } from './types';
 import {
   createArenaFloorTexture,
+  createArenaRoughnessTexture,
   createBannerTexture,
   createConcretePanelTexture,
   createContactShadowTexture,
   createEnergyShieldTexture,
+  createLedRibbonTexture,
   createSeaTexture,
   createSkyDome,
+  createTurfBumpTexture,
 } from './textures';
+
+export interface HeroCutoutTextures {
+  front: THREE.Texture;
+  back: THREE.Texture;
+  side: THREE.Texture;
+}
 
 export interface HeroRig {
   root: THREE.Group;
-  body: THREE.Group;
-  head: THREE.Group;
-  legL: THREE.Group;
-  legR: THREE.Group;
-  armL: THREE.Group;
-  armR: THREE.Group;
-  weapon: THREE.Group;
-  muzzlePoint: THREE.Object3D;
+  spritePivot: THREE.Group;
+  billboard: THREE.Mesh;
+  billboardMat: THREE.MeshBasicMaterial;
+  textures: HeroCutoutTextures;
+  muzzleOffset: THREE.Vector3;
   selectRing: THREE.Mesh;
-  shieldMesh: THREE.Mesh;
+  teamRing: THREE.Mesh;
   overchargeAura: THREE.Mesh;
-  hitFlashMaterials: THREE.MeshStandardMaterial[];
-  baseColors: number[];
+  shadowMesh: THREE.Mesh;
+  currentView: 'front' | 'back' | 'sideL' | 'sideR';
+  baseHeight: number;
 }
 
 export interface StructureRig {
@@ -55,321 +63,211 @@ export interface SharedAssets {
   shieldRedTex: THREE.CanvasTexture;
   seaTex: THREE.CanvasTexture;
   concreteTex: THREE.CanvasTexture;
+  ledRibbonTex: THREE.CanvasTexture;
+  heroTextures: Record<HeroClassId, HeroCutoutTextures>;
+}
+
+function loadCutoutTex(url: string, loader: THREE.TextureLoader, maxAniso: number): THREE.Texture {
+  const tex = loader.load(url);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, maxAniso);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
 }
 
 export function createSharedAssets(anisotropy: number): SharedAssets {
+  const loader = new THREE.TextureLoader();
+  const heroTextures = {} as Record<HeroClassId, HeroCutoutTextures>;
+  for (const id of HERO_ORDER) {
+    const spec = HERO_SPECS[id];
+    heroTextures[id] = {
+      front: loadCutoutTex(spec.assets.front!, loader, anisotropy),
+      back: loadCutoutTex(spec.assets.back!, loader, anisotropy),
+      side: loadCutoutTex(spec.assets.side!, loader, anisotropy),
+    };
+  }
   return {
     contactShadowTex: createContactShadowTexture(anisotropy),
     shieldBlueTex: createEnergyShieldTexture('#38bdf8', anisotropy),
     shieldRedTex: createEnergyShieldTexture('#fb7185', anisotropy),
     seaTex: createSeaTexture(anisotropy),
     concreteTex: createConcretePanelTexture(anisotropy),
+    ledRibbonTex: createLedRibbonTexture(anisotropy),
+    heroTextures,
   };
 }
 
-/** Composite 10–14 part procedural hero model pivoted cleanly at ground (y = 0) */
+/**
+ * REAL IMAGE CUTOUT CHARACTER RIG (ZERO geometric/boxy shape models!).
+ * Swaps smoothly between FRONT, BACK, SIDE, and mirrored SIDE transparent cutouts
+ * extracted directly from the user's attached character sheets.
+ */
 export function buildHeroModel(
   heroId: HeroClassId,
   team: Team,
   assets: SharedAssets
 ): HeroRig {
-  const spec = HERO_SPECS[heroId];
   const isBlue = team === 'blue';
-  const teamColor = isBlue ? 0x0284c7 : 0xe11d48;
   const teamBright = isBlue ? 0x38bdf8 : 0xfb7185;
-  const armorLight = isBlue ? 0xe0f2fe : 0xffe4e6;
-  const darkMetal = 0x1e293b;
-  const accent = spec.accentNum;
+  const textures = assets.heroTextures[heroId];
 
-  const scale = heroId === 'aegis' ? 1.12 : heroId === 'viper' ? 0.96 : 1.0;
+  const baseHeight =
+    heroId === 'vlad' ? 3.2 : heroId === 'longshot' ? 2.8 : heroId === 'slimer' ? 2.65 : 2.6;
 
   const root = new THREE.Group();
-  const body = new THREE.Group();
-  body.scale.setScalar(scale);
-  root.add(body);
 
-  // Soft grounded contact shadow
-  const shadowGeo = new THREE.PlaneGeometry(1.9 * scale, 1.9 * scale);
+  // Soft grounded contact shadow decal
+  const shadowGeo = new THREE.PlaneGeometry(2.35, 2.35);
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowMat = new THREE.MeshBasicMaterial({
     map: assets.contactShadowTex,
     transparent: true,
     depthWrite: false,
-    opacity: 0.52,
+    opacity: 0.65,
   });
   const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
   shadowMesh.position.y = 0.03;
   root.add(shadowMesh);
 
-  // Active player selection ring
-  const ringGeo = new THREE.RingGeometry(0.88 * scale, 1.08 * scale, 28);
-  ringGeo.rotateX(-Math.PI / 2);
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: 0xfacc15,
+  // Team identity floor halo ring
+  const teamRingGeo = new THREE.RingGeometry(0.9, 1.15, 36);
+  teamRingGeo.rotateX(-Math.PI / 2);
+  const teamRingMat = new THREE.MeshBasicMaterial({
+    color: teamBright,
     side: THREE.DoubleSide,
     transparent: true,
     opacity: 0.9,
     depthWrite: false,
   });
-  const selectRing = new THREE.Mesh(ringGeo, ringMat);
-  selectRing.position.y = 0.05;
+  const teamRing = new THREE.Mesh(teamRingGeo, teamRingMat);
+  teamRing.position.y = 0.05;
+  root.add(teamRing);
+
+  // Controlled active hero golden halo ring
+  const selectRingGeo = new THREE.RingGeometry(1.2, 1.44, 36);
+  selectRingGeo.rotateX(-Math.PI / 2);
+  const selectRingMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+  });
+  const selectRing = new THREE.Mesh(selectRingGeo, selectRingMat);
+  selectRing.position.y = 0.065;
   selectRing.visible = false;
   root.add(selectRing);
 
-  // Overcharge aura ring
-  const auraGeo = new THREE.RingGeometry(1.12 * scale, 1.28 * scale, 28);
+  // Overcharge energy ring
+  const auraGeo = new THREE.RingGeometry(1.48, 1.7, 36);
   auraGeo.rotateX(-Math.PI / 2);
   const auraMat = new THREE.MeshBasicMaterial({
-    color: 0xf59e0b,
+    color: 0xf97316,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.92,
     depthWrite: false,
   });
   const overchargeAura = new THREE.Mesh(auraGeo, auraMat);
-  overchargeAura.position.y = 0.07;
+  overchargeAura.position.y = 0.08;
   overchargeAura.visible = false;
   root.add(overchargeAura);
 
-  // Shared materials (varied roughness & metalness)
-  const armorMat = new THREE.MeshStandardMaterial({
-    color: teamColor,
-    roughness: 0.42,
-    metalness: 0.18,
-  });
-  const lightMat = new THREE.MeshStandardMaterial({
-    color: armorLight,
-    roughness: 0.58,
-    metalness: 0.06,
-  });
-  const metalMat = new THREE.MeshStandardMaterial({
-    color: darkMetal,
-    roughness: 0.28,
-    metalness: 0.82,
-  });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: accent,
-    roughness: 0.34,
-    metalness: 0.35,
-  });
-  const visorMat = new THREE.MeshStandardMaterial({
-    color: teamBright,
-    emissive: accent,
-    emissiveIntensity: 0.85,
-    roughness: 0.15,
-    metalness: 0.9,
-  });
+  // Pivot anchored at y = 0 so squash/stretch, walk bob & tilt stay planted
+  const spritePivot = new THREE.Group();
+  root.add(spritePivot);
 
-  const hitFlashMaterials = [armorMat, lightMat, accentMat];
-  const baseColors = [teamColor, armorLight, accent];
+  const planeGeo = new THREE.PlaneGeometry(1, 1);
+  planeGeo.translate(0, 0.5, 0);
 
-  // Legs (pivoted at hip height 0.86)
-  const buildLeg = (xOffset: number) => {
-    const leg = new THREE.Group();
-    leg.position.set(xOffset, 0.86, 0);
-
-    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.44, 0.3), armorMat);
-    thigh.position.y = -0.22;
-    thigh.castShadow = true;
-    leg.add(thigh);
-
-    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.36, 0.26), metalMat);
-    shin.position.y = -0.56;
-    shin.castShadow = true;
-    leg.add(shin);
-
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.16, 0.42), lightMat);
-    boot.position.set(0, -0.78, -0.06);
-    boot.castShadow = true;
-    leg.add(boot);
-
-    return leg;
-  };
-  const legL = buildLeg(-0.22);
-  const legR = buildLeg(0.22);
-  body.add(legL, legR);
-
-  // Pelvis & Torso
-  const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.42), metalMat);
-  pelvis.position.y = 0.9;
-  pelvis.castShadow = true;
-  body.add(pelvis);
-
-  const chestW = heroId === 'aegis' ? 0.98 : 0.82;
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(chestW, 0.66, 0.48), lightMat);
-  chest.position.y = 1.32;
-  chest.castShadow = true;
-  body.add(chest);
-
-  // Armored chestplate trim
-  const breastplate = new THREE.Mesh(new THREE.BoxGeometry(chestW * 0.86, 0.36, 0.54), armorMat);
-  breastplate.position.set(0, 1.38, -0.02);
-  breastplate.castShadow = true;
-  body.add(breastplate);
-
-  // Emissive chest core badge
-  const coreBadge = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 6), visorMat);
-  coreBadge.rotation.x = Math.PI / 2;
-  coreBadge.position.set(0, 1.4, -0.29);
-  body.add(coreBadge);
-
-  // Shoulder pauldrons
-  const pauldronSize = heroId === 'aegis' ? 0.38 : 0.28;
-  [-1, 1].forEach((side) => {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(pauldronSize, 0.26, 0.42), armorMat);
-    p.position.set(side * (chestW * 0.5 + pauldronSize * 0.32), 1.56, 0);
-    p.rotation.z = -side * 0.22;
-    p.castShadow = true;
-    body.add(p);
-
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(pauldronSize * 1.05, 0.07, 0.44), accentMat);
-    stripe.position.set(side * (chestW * 0.5 + pauldronSize * 0.32), 1.63, 0);
-    stripe.rotation.z = -side * 0.22;
-    body.add(stripe);
-  });
-
-  // Backpack / Jetpack
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.5, 0.26), metalMat);
-  pack.position.set(0, 1.34, 0.32);
-  pack.castShadow = true;
-  body.add(pack);
-  [-0.16, 0.16].forEach((ox) => {
-    const thruster = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.28, 8), accentMat);
-    thruster.position.set(ox, 1.24, 0.44);
-    body.add(thruster);
-  });
-
-  // Head + Helmet + Glowing Visor
-  const head = new THREE.Group();
-  head.position.set(0, 1.82, 0);
-  body.add(head);
-
-  const helm = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.48), lightMat);
-  helm.castShadow = true;
-  head.add(helm);
-
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.08), visorMat);
-  visor.position.set(0, 0.02, -0.24);
-  head.add(visor);
-
-  const crest = new THREE.Mesh(
-    new THREE.BoxGeometry(heroId === 'viper' ? 0.1 : 0.18, 0.14, 0.48),
-    accentMat
-  );
-  crest.position.set(0, 0.24, 0.02);
-  head.add(crest);
-
-  // Arms
-  const armL = new THREE.Group();
-  armL.position.set(-(chestW * 0.5 + 0.16), 1.5, 0);
-  const armLMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.56, 0.24), metalMat);
-  armLMesh.position.set(0, -0.24, -0.06);
-  armLMesh.rotation.x = 0.45;
-  armLMesh.castShadow = true;
-  armL.add(armLMesh);
-  body.add(armL);
-
-  const armR = new THREE.Group();
-  armR.position.set(chestW * 0.5 + 0.16, 1.48, 0);
-  const armRMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.24), metalMat);
-  armRMesh.position.set(0, -0.14, -0.2);
-  armRMesh.rotation.x = Math.PI * 0.45;
-  armRMesh.castShadow = true;
-  armR.add(armRMesh);
-  body.add(armR);
-
-  // Distinct Class Weapon (facing -Z forward!)
-  const weapon = new THREE.Group();
-  weapon.position.set(0, -0.1, -0.45);
-  armR.add(weapon);
-
-  const muzzlePoint = new THREE.Object3D();
-  if (heroId === 'blaze') {
-    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.72), metalMat);
-    const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.45), accentMat);
-    shroud.position.set(0, 0.07, -0.08);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.36, 8), lightMat);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.03, -0.5);
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 0.14), armorMat);
-    mag.position.set(0, -0.16, -0.08);
-    weapon.add(rec, shroud, barrel, mag);
-    muzzlePoint.position.set(0, 0.03, -0.72);
-  } else if (heroId === 'aegis') {
-    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.68), metalMat);
-    [-0.07, 0.07].forEach((bx) => {
-      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.44, 8), lightMat);
-      b.rotation.x = Math.PI / 2;
-      b.position.set(bx, 0.02, -0.46);
-      weapon.add(b);
-    });
-    const shieldEmit = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.22), accentMat);
-    shieldEmit.position.set(0, 0.14, -0.15);
-    weapon.add(rec, shieldEmit);
-    muzzlePoint.position.set(0, 0.02, -0.72);
-  } else if (heroId === 'viper') {
-    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.88), metalMat);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.08, 0.92), accentMat);
-    rail.position.set(0, 0.04, -0.55);
-    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.34, 10), armorMat);
-    scope.rotation.x = Math.PI / 2;
-    scope.position.set(0, 0.16, -0.06);
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.045, 10), visorMat);
-    lens.position.set(0, 0.16, -0.235);
-    lens.rotation.y = Math.PI;
-    weapon.add(rec, rail, scope, lens);
-    muzzlePoint.position.set(0, 0.04, -1.04);
-  } else {
-    // Nova plasma cannon
-    const bodyW = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.72, 10), metalMat);
-    bodyW.rotation.x = Math.PI / 2;
-    bodyW.position.set(0, 0.02, -0.12);
-    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 8, 16), visorMat);
-    coil.position.set(0, 0.02, -0.32);
-    const drum = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.3), accentMat);
-    drum.position.set(0, -0.14, -0.02);
-    weapon.add(bodyW, coil, drum);
-    muzzlePoint.position.set(0, 0.02, -0.56);
-  }
-  weapon.add(muzzlePoint);
-
-  // Deployable front energy shield barrier (used by Aegis ability)
-  const shieldGeo = new THREE.BoxGeometry(3.8, 2.5, 0.18);
-  const shieldMat = new THREE.MeshStandardMaterial({
-    color: teamBright,
-    map: isBlue ? assets.shieldBlueTex : assets.shieldRedTex,
-    emissive: teamColor,
-    emissiveIntensity: 0.45,
+  const billboardMat = new THREE.MeshBasicMaterial({
+    map: textures.front,
     transparent: true,
-    opacity: 0.68,
-    depthWrite: false,
-    roughness: 0.15,
-    metalness: 0.2,
+    alphaTest: 0.14,
+    side: THREE.DoubleSide,
   });
-  const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
-  shieldMesh.position.set(0, 1.35, -1.9);
-  shieldMesh.visible = false;
-  root.add(shieldMesh);
+
+  const billboard = new THREE.Mesh(planeGeo, billboardMat);
+  billboard.scale.set(baseHeight * 0.72, baseHeight, 1);
+  spritePivot.add(billboard);
+
+  const muzzleOffset = new THREE.Vector3(0.45, heroId === 'vlad' ? 1.55 : 1.38, -0.95);
 
   return {
     root,
-    body,
-    head,
-    legL,
-    legR,
-    armL,
-    armR,
-    weapon,
-    muzzlePoint,
+    spritePivot,
+    billboard,
+    billboardMat,
+    textures,
+    muzzleOffset,
     selectRing,
-    shieldMesh,
+    teamRing,
     overchargeAura,
-    hitFlashMaterials,
-    baseColors,
+    shadowMesh,
+    currentView: 'front',
+    baseHeight,
   };
 }
 
-/** Multi-part octagonal fortified bunker with rotating turret & energy dome */
+/** Smoothly swap character cutout angle (front / back / side / mirrored side) relative to camera */
+export function updateHeroBillboard(
+  rig: HeroRig,
+  heroPos: THREE.Vector3,
+  heroYaw: number,
+  cameraPos: THREE.Vector3
+): void {
+  const dx = cameraPos.x - heroPos.x;
+  const dz = cameraPos.z - heroPos.z;
+
+  const camAngle = Math.atan2(dx, dz);
+  rig.spritePivot.rotation.y = camAngle - heroYaw;
+
+  const fwdX = -Math.sin(heroYaw);
+  const fwdZ = -Math.cos(heroYaw);
+  const rightX = Math.cos(heroYaw);
+  const rightZ = -Math.sin(heroYaw);
+
+  const len = Math.max(0.001, Math.hypot(dx, dz));
+  const vx = dx / len;
+  const vz = dz / len;
+
+  const dotFwd = fwdX * vx + fwdZ * vz;
+  const dotRight = rightX * vx + rightZ * vz;
+
+  let nextView: HeroRig['currentView'];
+  let targetTex: THREE.Texture;
+  let flipX = false;
+
+  if (dotFwd > 0.56) {
+    nextView = 'front';
+    targetTex = rig.textures.front;
+  } else if (dotFwd < -0.56) {
+    nextView = 'back';
+    targetTex = rig.textures.back;
+  } else if (dotRight >= 0) {
+    nextView = 'sideR';
+    targetTex = rig.textures.side;
+    flipX = false;
+  } else {
+    nextView = 'sideL';
+    targetTex = rig.textures.side;
+    flipX = true;
+  }
+
+  if (rig.currentView !== nextView) {
+    rig.currentView = nextView;
+    rig.billboardMat.map = targetTex;
+    rig.billboardMat.needsUpdate = true;
+  }
+
+  const img = targetTex.image as { width?: number; height?: number } | undefined;
+  const aspect = img && img.width && img.height ? img.width / img.height : 0.65;
+  rig.billboard.scale.set(rig.baseHeight * aspect * (flipX ? -1 : 1), rig.baseHeight, 1);
+}
+
+/** Multi-part fortified championship bunker with rotating turret & hex shield dome */
 export function buildBunkerModel(team: Team, assets: SharedAssets): StructureRig {
   const isBlue = team === 'blue';
   const teamColor = isBlue ? 0x0284c7 : 0xe11d48;
@@ -377,211 +275,79 @@ export function buildBunkerModel(team: Team, assets: SharedAssets): StructureRig
 
   const root = new THREE.Group();
 
-  // Contact shadow
-  const shadowGeo = new THREE.PlaneGeometry(7.2, 7.2);
-  shadowGeo.rotateX(-Math.PI / 2);
   const shadow = new THREE.Mesh(
-    shadowGeo,
+    new THREE.PlaneGeometry(7.8, 7.8),
     new THREE.MeshBasicMaterial({
       map: assets.contactShadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.5,
+      opacity: 0.58,
     })
   );
+  shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.03;
   root.add(shadow);
 
   const concreteMat = new THREE.MeshStandardMaterial({
-    color: 0xf1f5f9,
+    color: 0xffffff,
     map: assets.concreteTex,
-    roughness: 0.72,
-    metalness: 0.06,
+    roughness: 0.52,
+    metalness: 0.16,
   });
   const metalMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.34,
-    metalness: 0.75,
+    color: 0x1e293b,
+    roughness: 0.22,
+    metalness: 0.88,
   });
   const coreMat = new THREE.MeshStandardMaterial({
     color: teamColor,
     emissive: teamColor,
-    emissiveIntensity: 0.45,
-    roughness: 0.25,
-    metalness: 0.3,
+    emissiveIntensity: 0.65,
+    roughness: 0.18,
+    metalness: 0.35,
   });
 
-  // Base plinth
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.05, 1.0, 8), concreteMat);
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.65, 3.15, 1.0, 8), concreteMat);
   plinth.position.y = 0.5;
   plinth.castShadow = true;
   plinth.receiveShadow = true;
   root.add(plinth);
 
-  // Team armored band
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.55, 0.55, 8), coreMat);
-  band.position.y = 1.25;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.6, 0.58, 8), coreMat);
+  band.position.y = 1.28;
   band.castShadow = true;
   root.add(band);
 
-  // Armored body
-  const upper = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.25, 1.2, 8), concreteMat);
-  upper.position.y = 2.05;
+  const upper = new THREE.Mesh(new THREE.CylinderGeometry(1.78, 2.3, 1.25, 8), concreteMat);
+  upper.position.y = 2.1;
   upper.castShadow = true;
   root.add(upper);
 
-  // Rotating turret head
   const turret = new THREE.Group();
-  turret.position.y = 2.85;
+  turret.position.y = 2.9;
   root.add(turret);
 
-  const domeCap = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.35, 0.72, 8), metalMat);
+  const domeCap = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.38, 0.72, 8), metalMat);
   domeCap.castShadow = true;
   turret.add(domeCap);
 
-  [-0.32, 0.32].forEach((bx) => {
-    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.85, 8), metalMat);
+  [-0.34, 0.34].forEach((bx) => {
+    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 1.9, 8), metalMat);
     gun.rotation.x = Math.PI / 2;
-    gun.position.set(bx, 0.05, -1.25);
+    gun.position.set(bx, 0.06, -1.3);
     gun.castShadow = true;
     turret.add(gun);
   });
 
-  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.22, 0.16), coreMat);
-  lens.position.set(0, 0.1, -1.18);
+  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.24, 0.18), coreMat);
+  lens.position.set(0, 0.1, -1.2);
   turret.add(lens);
 
   const muzzlePoint = new THREE.Object3D();
-  muzzlePoint.position.set(0, 0.05, -2.25);
+  muzzlePoint.position.set(0, 0.06, -2.35);
   turret.add(muzzlePoint);
 
-  // Health indicator ground ring
-  const hpRingGeo = new THREE.RingGeometry(3.25, 3.65, 32);
-  hpRingGeo.rotateX(-Math.PI / 2);
-  const hpRingMat = new THREE.MeshBasicMaterial({
-    color: teamBright,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false,
-  });
-  const hpRing = new THREE.Mesh(hpRingGeo, hpRingMat);
-  hpRing.position.y = 0.06;
-  root.add(hpRing);
-
-  // Translucent hex shield dome
-  const shieldDome = new THREE.Mesh(
-    new THREE.SphereGeometry(3.1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    new THREE.MeshStandardMaterial({
-      color: teamBright,
-      map: isBlue ? assets.shieldBlueTex : assets.shieldRedTex,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      roughness: 0.15,
-    })
-  );
-  shieldDome.position.y = 0.1;
-  shieldDome.renderOrder = 3;
-  root.add(shieldDome);
-
-  return { root, turret, shieldDome, hpRing, hpRingMat, muzzlePoint, coreMat };
-}
-
-/** Grand Base Core monument with pylons, floating crystal & orbital rings */
-export function buildCoreModel(team: Team, assets: SharedAssets): StructureRig {
-  const isBlue = team === 'blue';
-  const teamColor = isBlue ? 0x0284c7 : 0xe11d48;
-  const teamBright = isBlue ? 0x38bdf8 : 0xfb7185;
-
-  const root = new THREE.Group();
-
-  const shadowGeo = new THREE.PlaneGeometry(10.5, 10.5);
-  shadowGeo.rotateX(-Math.PI / 2);
-  const shadow = new THREE.Mesh(
-    shadowGeo,
-    new THREE.MeshBasicMaterial({
-      map: assets.contactShadowTex,
-      transparent: true,
-      depthWrite: false,
-      opacity: 0.52,
-    })
-  );
-  shadow.position.y = 0.03;
-  root.add(shadow);
-
-  const stoneMat = new THREE.MeshStandardMaterial({
-    color: 0xf8fafc,
-    map: assets.concreteTex,
-    roughness: 0.68,
-    metalness: 0.08,
-  });
-  const metalMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.28,
-    metalness: 0.85,
-  });
-  const coreMat = new THREE.MeshStandardMaterial({
-    color: teamBright,
-    emissive: teamColor,
-    emissiveIntensity: 0.9,
-    roughness: 0.12,
-    metalness: 0.4,
-  });
-
-  // Stepped circular base
-  const base1 = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 0.7, 12), stoneMat);
-  base1.position.y = 0.35;
-  base1.castShadow = true;
-  base1.receiveShadow = true;
-  root.add(base1);
-
-  const base2 = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 3.4, 0.9, 12), metalMat);
-  base2.position.y = 1.1;
-  base2.castShadow = true;
-  root.add(base2);
-
-  // 4 Pylons leaning around crystal
-  for (let i = 0; i < 4; i++) {
-    const angle = (Math.PI / 2) * i + Math.PI / 4;
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.75, 5.2, 0.95), stoneMat);
-    pylon.position.set(Math.cos(angle) * 2.8, 2.75, Math.sin(angle) * 2.8);
-    pylon.rotation.y = -angle + Math.PI / 2;
-    pylon.rotation.x = -0.14;
-    pylon.castShadow = true;
-    root.add(pylon);
-
-    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.65, 1.0), coreMat);
-    tip.position.set(Math.cos(angle) * 2.5, 5.3, Math.sin(angle) * 2.5);
-    tip.rotation.y = -angle + Math.PI / 2;
-    root.add(tip);
-  }
-
-  // Floating rotating crystal core
-  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.55, 0), coreMat);
-  crystal.position.y = 3.85;
-  crystal.scale.set(0.9, 1.45, 0.9);
-  crystal.castShadow = true;
-  root.add(crystal);
-
-  // Dual orbital rings
-  const haloA = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.1, 10, 40), metalMat);
-  haloA.position.y = 3.85;
-  haloA.rotation.x = Math.PI * 0.36;
-  root.add(haloA);
-
-  const haloB = new THREE.Mesh(new THREE.TorusGeometry(2.65, 0.08, 10, 40), coreMat);
-  haloB.position.y = 3.85;
-  haloB.rotation.y = Math.PI * 0.4;
-  haloB.rotation.x = -Math.PI * 0.25;
-  root.add(haloB);
-
-  const muzzlePoint = new THREE.Object3D();
-  muzzlePoint.position.set(0, 4.4, 0);
-  root.add(muzzlePoint);
-
-  const hpRingGeo = new THREE.RingGeometry(4.95, 5.45, 40);
+  const hpRingGeo = new THREE.RingGeometry(3.3, 3.72, 32);
   hpRingGeo.rotateX(-Math.PI / 2);
   const hpRingMat = new THREE.MeshBasicMaterial({
     color: teamBright,
@@ -594,31 +360,144 @@ export function buildCoreModel(team: Team, assets: SharedAssets): StructureRig {
   hpRing.position.y = 0.06;
   root.add(hpRing);
 
+  const shieldDome = new THREE.Mesh(
+    new THREE.SphereGeometry(3.15, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    new THREE.MeshStandardMaterial({
+      color: teamBright,
+      map: isBlue ? assets.shieldBlueTex : assets.shieldRedTex,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      roughness: 0.12,
+    })
+  );
+  shieldDome.position.y = 0.1;
+  shieldDome.renderOrder = 3;
+  root.add(shieldDome);
+
+  return { root, turret, shieldDome, hpRing, hpRingMat, muzzlePoint, coreMat };
+}
+
+/** Grand Championship Base Core monument */
+export function buildCoreModel(team: Team, assets: SharedAssets): StructureRig {
+  const isBlue = team === 'blue';
+  const teamColor = isBlue ? 0x0284c7 : 0xe11d48;
+  const teamBright = isBlue ? 0x38bdf8 : 0xfb7185;
+
+  const root = new THREE.Group();
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(11.2, 11.2),
+    new THREE.MeshBasicMaterial({
+      map: assets.contactShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.6,
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  root.add(shadow);
+
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: assets.concreteTex,
+    roughness: 0.48,
+    metalness: 0.15,
+  });
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.2,
+    metalness: 0.92,
+  });
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: teamBright,
+    emissive: teamColor,
+    emissiveIntensity: 1.15,
+    roughness: 0.08,
+    metalness: 0.55,
+  });
+
+  const base1 = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 5.0, 0.75, 12), stoneMat);
+  base1.position.y = 0.38;
+  base1.castShadow = true;
+  base1.receiveShadow = true;
+  root.add(base1);
+
+  const base2 = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 3.5, 0.95, 12), metalMat);
+  base2.position.y = 1.15;
+  base2.castShadow = true;
+  root.add(base2);
+
+  for (let i = 0; i < 4; i++) {
+    const angle = (Math.PI / 2) * i + Math.PI / 4;
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.8, 5.6, 1.0), stoneMat);
+    pylon.position.set(Math.cos(angle) * 2.9, 2.95, Math.sin(angle) * 2.9);
+    pylon.rotation.y = -angle + Math.PI / 2;
+    pylon.rotation.x = -0.14;
+    pylon.castShadow = true;
+    root.add(pylon);
+
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.72, 1.06), coreMat);
+    tip.position.set(Math.cos(angle) * 2.55, 5.65, Math.sin(angle) * 2.55);
+    tip.rotation.y = -angle + Math.PI / 2;
+    root.add(tip);
+  }
+
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.65, 0), coreMat);
+  crystal.position.y = 4.05;
+  crystal.scale.set(0.92, 1.5, 0.92);
+  crystal.castShadow = true;
+  root.add(crystal);
+
+  const haloA = new THREE.Mesh(new THREE.TorusGeometry(2.5, 0.11, 10, 42), metalMat);
+  haloA.position.y = 4.05;
+  haloA.rotation.x = Math.PI * 0.36;
+  root.add(haloA);
+
+  const haloB = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.09, 10, 42), coreMat);
+  haloB.position.y = 4.05;
+  haloB.rotation.y = Math.PI * 0.4;
+  haloB.rotation.x = -Math.PI * 0.25;
+  root.add(haloB);
+
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(0, 4.6, 0);
+  root.add(muzzlePoint);
+
+  const hpRingGeo = new THREE.RingGeometry(5.1, 5.65, 40);
+  hpRingGeo.rotateX(-Math.PI / 2);
+  const hpRingMat = new THREE.MeshBasicMaterial({
+    color: teamBright,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+  });
+  const hpRing = new THREE.Mesh(hpRingGeo, hpRingMat);
+  hpRing.position.y = 0.06;
+  root.add(hpRing);
+
   return { root, crystal, haloA, haloB, hpRing, hpRingMat, muzzlePoint, coreMat };
 }
 
-/** Floating rotating pickup (medkit or overcharge crystal) */
 export function buildPickupModel(kind: 'med' | 'overcharge', assets: SharedAssets): THREE.Group {
   const g = new THREE.Group();
-
   const pad = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.05, 1.2, 0.14, 16),
-    new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.5,
-      metalness: 0.2,
-    })
+    new THREE.CylinderGeometry(1.1, 1.28, 0.15, 18),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.35 })
   );
-  pad.position.y = 0.07;
+  pad.position.y = 0.075;
   g.add(pad);
 
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(1.22, 1.4, 24),
+    new THREE.RingGeometry(1.26, 1.48, 24),
     new THREE.MeshBasicMaterial({
-      color: kind === 'med' ? 0x10b981 : 0xf59e0b,
+      color: kind === 'med' ? 0x10b981 : 0xfacc15,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.9,
       depthWrite: false,
     })
   );
@@ -628,43 +507,43 @@ export function buildPickupModel(kind: 'med' | 'overcharge', assets: SharedAsset
 
   const icon = new THREE.Group();
   icon.name = 'pickupIcon';
-  icon.position.y = 1.15;
+  icon.position.y = 1.2;
   g.add(icon);
 
   if (kind === 'med') {
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x10b981,
-      emissive: 0x059669,
-      emissiveIntensity: 0.55,
-      roughness: 0.25,
+      color: 0x22c55e,
+      emissive: 0x16a34a,
+      emissiveIntensity: 0.72,
+      roughness: 0.18,
     });
-    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.72, 0.38), white);
-    const barV = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.48, 0.44), mat);
-    const barH = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.18, 0.44), mat);
+    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.22 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.75, 0.4), white);
+    const barV = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.5, 0.46), mat);
+    const barH = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 0.46), mat);
     icon.add(box, barV, barH);
   } else {
     const mat = new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
+      color: 0xfacc15,
       emissive: 0xf59e0b,
-      emissiveIntensity: 0.85,
-      roughness: 0.18,
-      metalness: 0.5,
+      emissiveIntensity: 1.0,
+      roughness: 0.12,
+      metalness: 0.72,
     });
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), mat);
-    gem.scale.set(0.85, 1.35, 0.85);
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.06, 8, 24), mat);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), mat);
+    gem.scale.set(0.85, 1.38, 0.85);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.07, 8, 24), mat);
     halo.rotation.x = Math.PI / 3;
     icon.add(gem, halo);
   }
 
   const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.2, 2.2),
+    new THREE.PlaneGeometry(2.3, 2.3),
     new THREE.MeshBasicMaterial({
       map: assets.contactShadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.35,
+      opacity: 0.42,
     })
   );
   shadow.rotation.x = -Math.PI / 2;
@@ -674,63 +553,45 @@ export function buildPickupModel(kind: 'med' | 'overcharge', assets: SharedAsset
   return g;
 }
 
-/** Sunlit Mediterranean coastal stadium arena + extended island/sea/trees perimeter */
+/** Ultra-bright FC Mobile × FRAGGO Championship Stadium Arena */
 export function buildArenaEnvironment(
   scene: THREE.Scene,
   assets: SharedAssets,
   maxAnisotropy: number
-): { seaMesh: THREE.Mesh; jumpPadRings: THREE.Mesh[] } {
-  // Sky dome
+): { seaMesh: THREE.Mesh; jumpPadRings: THREE.Mesh[]; crowdMesh: THREE.InstancedMesh; dustPoints: THREE.Points } {
   const sky = createSkyDome();
   scene.add(sky);
 
-  // Horizon-matched fog
-  scene.fog = new THREE.Fog(0xdbeafe, 95, 250);
+  scene.fog = new THREE.Fog(0xdaf3ff, 115, 280);
   scene.background = new THREE.Color(0xbae6fd);
 
-  // Shimmering ocean far below the coastal island
   const seaMat = new THREE.MeshStandardMaterial({
     map: assets.seaTex,
     color: 0x0ea5e9,
-    roughness: 0.22,
-    metalness: 0.35,
+    roughness: 0.16,
+    metalness: 0.46,
   });
-  const seaMesh = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), seaMat);
+  const seaMesh = new THREE.Mesh(new THREE.PlaneGeometry(540, 540), seaMat);
   seaMesh.rotation.x = -Math.PI / 2;
-  seaMesh.position.y = -8.5;
+  seaMesh.position.y = -9.5;
   scene.add(seaMesh);
 
-  // Extended terraced limestone island base (so arena feels grounded in a real coastal world)
-  const cliffMat = new THREE.MeshStandardMaterial({
-    color: 0xd6cfc2,
-    roughness: 0.88,
-    metalness: 0.02,
-  });
-  const islandTop = new THREE.Mesh(new THREE.BoxGeometry(84, 5, 118), cliffMat);
-  islandTop.position.y = -2.55;
-  islandTop.receiveShadow = true;
-  scene.add(islandTop);
+  const cliffMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.78, metalness: 0.06 });
+  const baseSlab = new THREE.Mesh(new THREE.BoxGeometry(92, 6, 126), cliffMat);
+  baseSlab.position.y = -3.05;
+  baseSlab.receiveShadow = true;
+  scene.add(baseSlab);
 
-  const islandBase = new THREE.Mesh(new THREE.CylinderGeometry(72, 92, 8.5, 10), cliffMat);
-  islandBase.scale.set(0.88, 1, 1.24);
-  islandBase.position.y = -6.2;
-  scene.add(islandBase);
-
-  // Grassy coastal terraces outside walls
-  const grassMat = new THREE.MeshStandardMaterial({ color: 0x4d9a5b, roughness: 0.92, metalness: 0.0 });
-  [-36, 36].forEach((gx) => {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(10, 0.35, 114), grassMat);
-    strip.position.set(gx, -0.05, 0);
-    strip.receiveShadow = true;
-    scene.add(strip);
-  });
-
-  // Main playable arena floor
   const floorTex = createArenaFloorTexture(maxAnisotropy);
+  const roughTex = createArenaRoughnessTexture(maxAnisotropy);
+  const bumpTex = createTurfBumpTexture(maxAnisotropy);
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
-    roughness: 0.78,
-    metalness: 0.04,
+    roughnessMap: roughTex,
+    bumpMap: bumpTex,
+    bumpScale: 0.075,
+    roughness: 0.56,
+    metalness: 0.1,
   });
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(ARENA_HALF_W * 2, ARENA_HALF_L * 2),
@@ -740,17 +601,16 @@ export function buildArenaEnvironment(
   floor.receiveShadow = true;
   scene.add(floor);
 
-  // Obstacle geometry matching ARENA_OBSTACLES 1:1
   const concreteMat = new THREE.MeshStandardMaterial({
-    color: 0xf1f5f9,
+    color: 0xffffff,
     map: assets.concreteTex,
-    roughness: 0.7,
-    metalness: 0.08,
+    roughness: 0.46,
+    metalness: 0.16,
   });
-  const blueTrimMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45, metalness: 0.2 });
-  const redTrimMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.45, metalness: 0.2 });
-  const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.38 });
-  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.75 });
+  const blueTrimMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.25, metalness: 0.35 });
+  const redTrimMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.25, metalness: 0.35 });
+  const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.2, metalness: 0.65 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.24, metalness: 0.86 });
 
   for (const ob of ARENA_OBSTACLES) {
     const w = ob.maxX - ob.minX;
@@ -766,7 +626,6 @@ export function buildArenaEnvironment(
     mesh.receiveShadow = true;
     scene.add(mesh);
 
-    // Top trim accent
     const trimMat = ob.style === 'platform'
       ? goldTrimMat
       : cz > 4
@@ -774,18 +633,16 @@ export function buildArenaEnvironment(
       : cz < -4
       ? redTrimMat
       : goldTrimMat;
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.22, d + 0.16), trimMat);
-    cap.position.set(cx, ob.maxY - 0.08, cz);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.26, d + 0.2), trimMat);
+    cap.position.set(cx, ob.maxY - 0.1, cz);
     cap.receiveShadow = true;
     scene.add(cap);
 
-    // Dark base plinth line
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.2, d + 0.12), darkMetalMat);
-    plinth.position.set(cx, 0.1, cz);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.22, d + 0.16), darkMetalMat);
+    plinth.position.set(cx, 0.11, cz);
     scene.add(plinth);
   }
 
-  // Ramps up to the elevated mid bridge
   for (const r of ARENA_RAMPS) {
     const shape = new THREE.Shape();
     shape.moveTo(0, 0);
@@ -794,7 +651,6 @@ export function buildArenaEnvironment(
     shape.closePath();
 
     const geo = new THREE.ExtrudeGeometry(shape, { depth: r.width, bevelEnabled: false });
-    // Align extruded ramp with world X (width) and Z (length)
     geo.translate(-r.length / 2, 0, -r.width / 2);
     geo.rotateY(-Math.PI / 2);
     const mesh = new THREE.Mesh(geo, concreteMat);
@@ -803,10 +659,9 @@ export function buildArenaEnvironment(
     mesh.receiveShadow = true;
     scene.add(mesh);
 
-    // Painted edge rails
     [-r.width / 2, r.width / 2].forEach((sideX) => {
       const rail = new THREE.Mesh(
-        new THREE.BoxGeometry(0.28, 0.35, Math.hypot(r.length, r.height)),
+        new THREE.BoxGeometry(0.3, 0.36, Math.hypot(r.length, r.height)),
         r.dirZ === -1 ? blueTrimMat : redTrimMat
       );
       const slopeAngle = Math.atan2(r.height, r.length);
@@ -816,172 +671,168 @@ export function buildArenaEnvironment(
     });
   }
 
-  // Glowing jump pads
   const jumpPadRings: THREE.Mesh[] = [];
   for (const jp of ARENA_JUMP_PADS) {
     const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(jp.radius, jp.radius + 0.25, 0.24, 20),
+      new THREE.CylinderGeometry(jp.radius, jp.radius + 0.3, 0.26, 22),
       darkMetalMat
     );
-    base.position.set(jp.x, 0.12, jp.z);
+    base.position.set(jp.x, 0.13, jp.z);
     base.receiveShadow = true;
     scene.add(base);
 
-    const glowMat = new THREE.MeshBasicMaterial({
-      color: 0xf59e0b,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-    });
-    const inner = new THREE.Mesh(new THREE.RingGeometry(0.4, jp.radius * 0.8, 24), glowMat);
+    const inner = new THREE.Mesh(
+      new THREE.RingGeometry(0.35, jp.radius * 0.85, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
+    );
     inner.rotation.x = -Math.PI / 2;
-    inner.position.set(jp.x, 0.26, jp.z);
+    inner.position.set(jp.x, 0.28, jp.z);
     scene.add(inner);
     jumpPadRings.push(inner);
 
     const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(jp.radius * 0.65, 0.08, 8, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85 })
+      new THREE.TorusGeometry(jp.radius * 0.65, 0.09, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.92 })
     );
     halo.rotation.x = Math.PI / 2;
-    halo.position.set(jp.x, 0.52, jp.z);
+    halo.position.set(jp.x, 0.56, jp.z);
     scene.add(halo);
   }
 
-  // Arena perimeter low walls + tall translucent safety glass panels + stadium banners
-  const wallH = 3.2;
-  const sideWallGeo = new THREE.BoxGeometry(1.4, wallH, ARENA_HALF_L * 2 + 2.8);
-  [-ARENA_HALF_W - 0.7, ARENA_HALF_W + 0.7].forEach((wx) => {
-    const w = new THREE.Mesh(sideWallGeo, concreteMat);
-    w.position.set(wx, wallH / 2, 0);
-    w.castShadow = true;
-    w.receiveShadow = true;
-    scene.add(w);
+  const ledMat = new THREE.MeshBasicMaterial({ map: assets.ledRibbonTex });
+  [-ARENA_HALF_W - 0.6, ARENA_HALF_W + 0.6].forEach((wx) => {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.5, ARENA_HALF_L * 2 + 2.4), ledMat);
+    wall.position.set(wx, 1.25, 0);
+    scene.add(wall);
   });
-
-  const endWallGeo = new THREE.BoxGeometry(ARENA_HALF_W * 2 + 2.8, wallH, 1.4);
-  [-ARENA_HALF_L - 0.7, ARENA_HALF_L + 0.7].forEach((wz) => {
-    const w = new THREE.Mesh(endWallGeo, concreteMat);
-    w.position.set(0, wallH / 2, wz);
-    w.castShadow = true;
-    w.receiveShadow = true;
-    scene.add(w);
-    const accentBand = new THREE.Mesh(
-      new THREE.BoxGeometry(ARENA_HALF_W * 2 + 2.9, 0.45, 1.55),
+  [-ARENA_HALF_L - 0.6, ARENA_HALF_L + 0.6].forEach((wz) => {
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(ARENA_HALF_W * 2 + 2.4, 2.6, 1.2),
       wz > 0 ? blueTrimMat : redTrimMat
     );
-    accentBand.position.set(0, wallH - 0.2, wz);
-    scene.add(accentBand);
+    wall.position.set(0, 1.3, wz);
+    scene.add(wall);
   });
 
-  // Stadium banners along sides
+  const standStepMatA = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
+  const standStepMatB = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.62 });
+  const crowdGeo = new THREE.BoxGeometry(0.68, 1.05, 0.68);
+  const crowdMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+  const maxCrowd = 420;
+  const crowdMesh = new THREE.InstancedMesh(crowdGeo, crowdMat, maxCrowd);
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  const palette = [0x38bdf8, 0xfacc15, 0xfb7185, 0xffffff, 0x22c55e, 0xf97316, 0x818cf8];
+  let crowdIdx = 0;
+
+  [-1, 1].forEach((side) => {
+    for (let tier = 0; tier < 4; tier++) {
+      const tx = side * (ARENA_HALF_W + 4.5 + tier * 2.8);
+      const ty = 1.6 + tier * 2.15;
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(2.7, 2.0, ARENA_HALF_L * 2 + 12),
+        tier % 2 === 0 ? standStepMatA : standStepMatB
+      );
+      step.position.set(tx, ty, 0);
+      step.receiveShadow = true;
+      scene.add(step);
+
+      for (let z = -44; z <= 44; z += 3.6) {
+        if (crowdIdx >= maxCrowd) break;
+        if ((Math.abs(z * 13 + tier * 7) % 5) === 0) continue;
+        dummy.position.set(tx - side * 0.4, ty + 1.45, z + ((tier % 2) * 1.1));
+        dummy.scale.set(0.9 + (crowdIdx % 3) * 0.1, 0.9 + ((crowdIdx * 7) % 4) * 0.12, 0.9);
+        dummy.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        dummy.updateMatrix();
+        crowdMesh.setMatrixAt(crowdIdx, dummy.matrix);
+        color.setHex(palette[(crowdIdx * 3 + tier) % palette.length]);
+        crowdMesh.setColorAt(crowdIdx, color);
+        crowdIdx++;
+      }
+    }
+    const roof = new THREE.Mesh(
+      new THREE.BoxGeometry(11.5, 0.85, ARENA_HALF_L * 2 + 14),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.32 })
+    );
+    roof.position.set(side * (ARENA_HALF_W + 9.5), 14.5, 0);
+    roof.rotation.z = side * 0.16;
+    scene.add(roof);
+  });
+  crowdMesh.count = crowdIdx;
+  crowdMesh.computeBoundingSphere();
+  if (crowdMesh.instanceColor) crowdMesh.instanceColor.needsUpdate = true;
+  scene.add(crowdMesh);
+
   const bannerBlueMat = new THREE.MeshStandardMaterial({
     map: createBannerTexture('#0284c7', '#38bdf8', maxAnisotropy),
-    roughness: 0.65,
+    roughness: 0.5,
     side: THREE.DoubleSide,
   });
   const bannerRedMat = new THREE.MeshStandardMaterial({
     map: createBannerTexture('#e11d48', '#fb7185', maxAnisotropy),
-    roughness: 0.65,
+    roughness: 0.5,
     side: THREE.DoubleSide,
   });
 
-  [-ARENA_HALF_W - 2.6, ARENA_HALF_W + 2.6].forEach((bx) => {
-    [-38, -22, -8, 8, 22, 38].forEach((bz) => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 9.5, 8), darkMetalMat);
-      pole.position.set(bx, 4.75, bz);
-      scene.add(pole);
+  [-1, 1].forEach((sideZ) => {
+    const az = sideZ * (ARENA_HALF_L + 3.2);
+    const arch = new THREE.Mesh(
+      new THREE.TorusGeometry(19, 1.45, 10, 32, Math.PI),
+      sideZ > 0 ? blueTrimMat : redTrimMat
+    );
+    arch.position.set(0, 0, az);
+    scene.add(arch);
 
-      const banner = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.2, 5.2),
-        bz > 0 ? bannerBlueMat : bannerRedMat
-      );
-      banner.position.set(bx > 0 ? bx - 0.4 : bx + 0.4, 6.2, bz);
-      banner.rotation.y = Math.PI / 2;
-      scene.add(banner);
+    [-16, 16].forEach((bx) => {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 8.5), sideZ > 0 ? bannerBlueMat : bannerRedMat);
+      b.position.set(bx, 11.5, az - sideZ * 1.4);
+      scene.add(b);
     });
   });
 
-  // Corner stadium light towers
   [
-    [-ARENA_HALF_W - 3.5, -ARENA_HALF_L - 3.5],
-    [ARENA_HALF_W + 3.5, -ARENA_HALF_L - 3.5],
-    [-ARENA_HALF_W - 3.5, ARENA_HALF_L + 3.5],
-    [ARENA_HALF_W + 3.5, ARENA_HALF_L + 3.5],
+    [-ARENA_HALF_W - 6.5, -ARENA_HALF_L - 5.5],
+    [ARENA_HALF_W + 6.5, -ARENA_HALF_L - 5.5],
+    [-ARENA_HALF_W - 6.5, ARENA_HALF_L + 5.5],
+    [ARENA_HALF_W + 6.5, ARENA_HALF_L + 5.5],
   ].forEach(([tx, tz]) => {
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.85, 19, 8), darkMetalMat);
-    mast.position.set(tx, 9.5, tz);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.0, 25, 8), darkMetalMat);
+    mast.position.set(tx, 12.5, tz);
     scene.add(mast);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.4, 1.0), concreteMat);
-    head.position.set(tx, 19.2, tz);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.0, 1.2), concreteMat);
+    head.position.set(tx, 25.2, tz);
     head.lookAt(0, 0, 0);
     scene.add(head);
 
     const lamp = new THREE.Mesh(
-      new THREE.BoxGeometry(4.0, 0.85, 0.25),
+      new THREE.BoxGeometry(5.5, 1.25, 0.28),
       new THREE.MeshBasicMaterial({ color: 0xfefce8 })
     );
-    lamp.position.set(tx, 19.2, tz);
+    lamp.position.set(tx, 25.2, tz);
     lamp.lookAt(0, 0, 0);
-    lamp.translateZ(0.45);
+    lamp.translateZ(0.55);
     scene.add(lamp);
   });
 
-  // Instanced Mediterranean Cypress trees around the coastal perimeter
-  const treePositions: [number, number, number][] = [];
-  for (let i = 0; i < 32; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const z = -50 + (Math.floor(i / 2) / 15) * 100;
-    const x = side * (35.5 + ((i * 19) % 5) * 1.15);
-    const s = 0.85 + ((i * 37) % 10) * 0.04;
-    treePositions.push([x, z, s]);
+  const moteCount = 220;
+  const motePositions = new Float32Array(moteCount * 3);
+  for (let i = 0; i < moteCount; i++) {
+    motePositions[i * 3] = (Math.random() - 0.5) * 68;
+    motePositions[i * 3 + 1] = 2 + Math.random() * 19;
+    motePositions[i * 3 + 2] = (Math.random() - 0.5) * 96;
   }
-  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.34, 2.2, 6);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78553a, roughness: 0.95 });
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
-  const foliageGeo = new THREE.ConeGeometry(1.4, 5.2, 7);
-  const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2f7a4d, roughness: 0.88 });
-  const foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, treePositions.length);
-
-  const dummy = new THREE.Object3D();
-  const tint = new THREE.Color();
-  treePositions.forEach(([x, z, s], idx) => {
-    dummy.position.set(x, 1.1 * s, z);
-    dummy.scale.setScalar(s);
-    dummy.rotation.y = idx * 1.3;
-    dummy.updateMatrix();
-    trunks.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(x, 3.8 * s, z);
-    dummy.scale.set(s * 0.95, s * 1.05, s * 0.95);
-    dummy.updateMatrix();
-    foliage.setMatrixAt(idx, dummy.matrix);
-
-    tint.setHSL(0.36 + ((idx % 5) - 2) * 0.015, 0.44, 0.3 + (idx % 4) * 0.03);
-    foliage.setColorAt(idx, tint);
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+  const moteMat = new THREE.PointsMaterial({
+    color: 0xfef08a,
+    size: 0.36,
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false,
   });
-  trunks.computeBoundingSphere();
-  foliage.computeBoundingSphere();
-  if (foliage.instanceColor) foliage.instanceColor.needsUpdate = true;
-  scene.add(trunks, foliage);
+  const dustPoints = new THREE.Points(moteGeo, moteMat);
+  scene.add(dustPoints);
 
-  // Distant coastal mountain islands ringing the horizon
-  const islandMat = new THREE.MeshStandardMaterial({
-    color: 0x94a3b8,
-    roughness: 0.92,
-    metalness: 0.0,
-  });
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + 0.25;
-    const dist = 148 + (i % 3) * 28;
-    const h = 24 + (i % 4) * 10;
-    const r = 24 + (i % 3) * 12;
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), islandMat);
-    peak.position.set(Math.cos(a) * dist, h * 0.25 - 8.5, Math.sin(a) * dist);
-    peak.rotation.y = i * 0.9;
-    scene.add(peak);
-  }
-
-  return { seaMesh, jumpPadRings };
+  return { seaMesh, jumpPadRings, crowdMesh, dustPoints };
 }

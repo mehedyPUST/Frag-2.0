@@ -27,14 +27,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+.frag-text-stroke {
+  text-shadow:
+    -2px -2px 0 #0f172a,
+    2px -2px 0 #0f172a,
+    -2px 2px 0 #0f172a,
+    2px 2px 0 #0f172a,
+    0 5px 0 rgba(15, 23, 42, 0.9);
+}
+
 @keyframes dmg-float {
   0% {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1.1);
+    transform: translate(-50%, 0) scale(1.15);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -46px) scale(0.88);
+    transform: translate(-50%, -48px) scale(0.88);
   }
 }
 
@@ -45,7 +54,7 @@
 @keyframes hitmarker-pop {
   0% {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1.25);
+    transform: translate(-50%, -50%) scale(1.28);
   }
   100% {
     opacity: 0;
@@ -59,7 +68,7 @@
 
 @keyframes vignette-flash {
   0% {
-    opacity: 0.7;
+    opacity: 0.72;
   }
   100% {
     opacity: 0;
@@ -68,4 +77,17 @@
 
 .animate-vignette-flash {
   animation: vignette-flash 0.28s ease-out forwards;
+}
+
+@keyframes hero-breathe {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+.animate-hero-breathe {
+  animation: hero-breathe 2.6s ease-in-out infinite;
 }
