@@ -474,7 +474,13 @@ export function buildArenaEnvironment(
   scene: THREE.Scene,
   assets: SharedAssets,
   maxAnisotropy: number
-): { seaMesh: THREE.Mesh; jumpPadRings: THREE.Mesh[]; crowdMesh: THREE.InstancedMesh; dustPoints: THREE.Points } {
+): {
+  seaMesh: THREE.Mesh;
+  jumpPadRings: THREE.Mesh[];
+  crowdMesh: THREE.InstancedMesh;
+  dustPoints: THREE.Points;
+  banners: THREE.Mesh[];
+} {
   const sky = createSkyDome();
   scene.add(sky);
 
@@ -761,6 +767,7 @@ export function buildArenaEnvironment(
     side: THREE.DoubleSide,
   });
 
+  const banners: THREE.Mesh[] = [];
   [-1, 1].forEach((sideZ) => {
     const az = sideZ * (ARENA_HALF_L + 3.2);
     const arch = new THREE.Mesh(
@@ -771,11 +778,55 @@ export function buildArenaEnvironment(
     scene.add(arch);
 
     [-16, 16].forEach((bx) => {
-      const b = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 8.5), sideZ > 0 ? bannerBlueMat : bannerRedMat);
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 8.5, 4, 4), sideZ > 0 ? bannerBlueMat : bannerRedMat);
       b.position.set(bx, 11.5, az - sideZ * 1.4);
       scene.add(b);
+      banners.push(b);
     });
   });
+
+  // Coastal resort islands & stylized palm trees surrounding Solaris Stadium
+  const sandMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.92, metalness: 0.0 });
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85, metalness: 0.08 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.88 });
+  const frondMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.65, side: THREE.DoubleSide });
+  const islandSpots = [
+    [-72, -38, 16],
+    [74, -42, 18],
+    [-78, 36, 17],
+    [72, 42, 15],
+    [0, -92, 22],
+    [0, 94, 20],
+  ];
+  for (const [ix, iz, ir] of islandSpots) {
+    const isl = new THREE.Mesh(new THREE.CylinderGeometry(ir * 0.72, ir, 8.5, 12), sandMat);
+    isl.position.set(ix, -6.5, iz);
+    scene.add(isl);
+    const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(ir * 0.36, 0), rockMat);
+    boulder.scale.set(1.2, 0.7, 1.0);
+    boulder.position.set(ix + ir * 0.35, -1.6, iz - ir * 0.2);
+    scene.add(boulder);
+
+    // 2 stylized palm trees per island
+    for (let p = 0; p < 2; p++) {
+      const px = ix + (p === 0 ? -ir * 0.28 : ir * 0.18);
+      const pz = iz + (p === 0 ? ir * 0.18 : -ir * 0.24);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.75, 11.5, 8), trunkMat);
+      trunk.position.set(px, 3.2, pz);
+      trunk.rotation.z = p === 0 ? 0.14 : -0.12;
+      scene.add(trunk);
+      const crownX = px + (p === 0 ? -0.75 : 0.65);
+      for (let f = 0; f < 5; f++) {
+        const a = (f * Math.PI * 2) / 5;
+        const frond = new THREE.Mesh(new THREE.ConeGeometry(1.5, 6.2, 4), frondMat);
+        frond.scale.set(1.0, 1.0, 0.25);
+        frond.position.set(crownX + Math.cos(a) * 2.5, 8.6, pz + Math.sin(a) * 2.5);
+        frond.rotation.z = Math.cos(a) * -1.1;
+        frond.rotation.x = Math.sin(a) * 1.1;
+        scene.add(frond);
+      }
+    }
+  }
 
   [
     [-ARENA_HALF_W - 6.5, -ARENA_HALF_L - 5.5],
@@ -821,5 +872,5 @@ export function buildArenaEnvironment(
   const dustPoints = new THREE.Points(moteGeo, moteMat);
   scene.add(dustPoints);
 
-  return { seaMesh, jumpPadRings, crowdMesh, dustPoints };
+  return { seaMesh, jumpPadRings, crowdMesh, dustPoints, banners };
 }

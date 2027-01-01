@@ -7,9 +7,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { getHeroById, RARITY_COLORS, type FraggoHeroId } from '../game/roster';
 import { animateFraggoHero3D, buildFraggoHero3D, type SculptedHeroRig } from '../game/heroes3D';
+import { createSkyDome } from '../game/textures';
 
 export type LobbyCameraPreset = 'hero' | 'closeup' | 'side' | 'back' | 'inspect';
-export type LobbyPoseMode = 'idle' | 'victory' | 'inspect';
+export type LobbyPoseMode = 'idle' | 'victory' | 'defeat' | 'shoot' | 'ability' | 'inspect';
 
 interface FraggoLobby3DProps {
   heroId: FraggoHeroId;
@@ -46,10 +47,10 @@ function createPedestalTexture(accentHex: string, maxAniso: number): THREE.Canva
   const cy = size / 2;
 
   const grad = ctx.createRadialGradient(cx, cy, 40, cx, cy, size * 0.5);
-  grad.addColorStop(0, `${accentHex}dd`);
-  grad.addColorStop(0.28, '#0c2352');
-  grad.addColorStop(0.68, '#08142b');
-  grad.addColorStop(0.94, '#1e3a8a');
+  grad.addColorStop(0, `${accentHex}ee`);
+  grad.addColorStop(0.28, '#1e3a8a');
+  grad.addColorStop(0.68, '#0f172a');
+  grad.addColorStop(0.92, '#e2e8f0');
   grad.addColorStop(1, accentHex);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -92,11 +93,11 @@ function createFloorGridTexture(maxAniso: number): { map: THREE.CanvasTexture; b
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#07132c';
+  ctx.fillStyle = '#dbeafe';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle brushed deck tiles
-  ctx.fillStyle = 'rgba(30, 58, 138, 0.22)';
+  // Clean sunlit esports deck tiles
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
   for (let y = 0; y < size; y += 128) {
     for (let x = 0; x < size; x += 128) {
       if (((x + y) / 128) % 2 === 0) ctx.fillRect(x + 4, y + 4, 120, 120);
@@ -357,15 +358,18 @@ export function FraggoLobby3D({
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x050f26);
-    scene.fog = new THREE.FogExp2(0x050f26, 0.028);
+    scene.background = new THREE.Color(0x38bdf8);
+    scene.fog = new THREE.FogExp2(0x7dd3fc, 0.016);
+    const sky = createSkyDome();
+    sky.scale.setScalar(0.45);
+    scene.add(sky);
 
     // Studio IBL environment map for authentic PBR armor & visor reflections
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 160);
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 180);
     camera.position.set(1.2, 2.0, 4.95);
 
     // Real GPU Post-Processing (controlled Bloom for emissive cores, holo screens & weapons)
@@ -374,21 +378,21 @@ export function FraggoLobby3D({
     if (!isSoftwareGl) {
       composer = new EffectComposer(renderer);
       composer.addPass(new RenderPass(scene, camera));
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.36, 0.42, 0.9);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.22, 0.35, 0.94);
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
     }
 
-    // ==================== CINEMATIC 3-POINT + RIM + BOUNCE LIGHTING ====================
-    const hemi = new THREE.HemisphereLight(0x93c5fd, 0x0b1120, 1.18);
+    // ==================== BRIGHT SUNLIT ESPORTS 3-POINT + RIM LIGHTING ====================
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x64748b, 1.38);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff6e5, 2.65);
-    keyLight.position.set(4.5, 8.2, 5.6);
+    const keyLight = new THREE.DirectionalLight(0xfffbeb, 2.85);
+    keyLight.position.set(4.8, 9.0, 5.8);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 24;
+    keyLight.shadow.camera.far = 26;
     keyLight.shadow.camera.left = -4.5;
     keyLight.shadow.camera.right = 4.5;
     keyLight.shadow.camera.top = 5.5;
@@ -397,31 +401,31 @@ export function FraggoLobby3D({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0x60a5fa, 1.2);
-    fillLight.position.set(-5.5, 3.6, 3.8);
+    const fillLight = new THREE.DirectionalLight(0xbae6fd, 1.35);
+    fillLight.position.set(-5.8, 3.8, 3.8);
     scene.add(fillLight);
 
     const initialSpec = getHeroById(heroIdRef.current);
-    const rimLight = new THREE.DirectionalLight(initialSpec.emissiveNum, 2.8);
+    const rimLight = new THREE.DirectionalLight(initialSpec.emissiveNum, 2.4);
     rimLight.position.set(-2.2, 4.6, -5.8);
     scene.add(rimLight);
 
-    const heroSpot = new THREE.PointLight(initialSpec.emissiveNum, 8, 14, 1.7);
+    const heroSpot = new THREE.PointLight(initialSpec.emissiveNum, 6.5, 14, 1.7);
     heroSpot.position.set(0, 1.7, -2.1);
     scene.add(heroSpot);
 
-    const frontBounce = new THREE.PointLight(0x38bdf8, 2.8, 9, 1.8);
-    frontBounce.position.set(0, 0.35, 2.4);
+    const frontBounce = new THREE.PointLight(0xffffff, 2.2, 10, 1.8);
+    frontBounce.position.set(0, 0.45, 2.6);
     scene.add(frontBounce);
 
-    // ==================== FUTURISTIC HERO HEADQUARTERS BATTLE STATION ====================
+    // ==================== BRIGHT CHAMPIONSHIP SHOWCASE STAGE ====================
     const floorTex = createFloorGridTexture(maxAniso);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex.map,
       bumpMap: floorTex.bump,
-      bumpScale: 0.03,
-      roughness: 0.34,
-      metalness: 0.7,
+      bumpScale: 0.022,
+      roughness: 0.42,
+      metalness: 0.25,
     });
     const floor = new THREE.Mesh(new THREE.CircleGeometry(46, 72), floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -873,10 +877,18 @@ export function FraggoLobby3D({
       camera.lookAt(offsetX, lookY - 0.05, 0);
 
       if (activeRig) {
-        animateFraggoHero3D(activeRig, elapsed, poseRef.current);
+        animateFraggoHero3D(activeRig, elapsed, poseRef.current, 1.0, dt);
+        const shootPreview = poseRef.current === 'shoot';
+        const flashPhase = Math.sin(elapsed * 24) > 0.35;
+        if (activeRig.muzzleFlashL && activeRig.heroId === 'dan') {
+          activeRig.muzzleFlash.visible = shootPreview && flashPhase;
+          activeRig.muzzleFlashL.visible = shootPreview && !flashPhase;
+        } else {
+          activeRig.muzzleFlash.visible = shootPreview && flashPhase;
+        }
       }
 
-      // Hero switch spring + vertical holo scan beam
+      // Hero switch spring + vertical holo scan beam / ability burst pulse
       popSpringRef.current = THREE.MathUtils.damp(popSpringRef.current, 1.0, 11, dt);
       const sq = popSpringRef.current;
       heroAnchor.scale.set(1 / Math.sqrt(Math.max(0.55, sq)), sq, 1 / Math.sqrt(Math.max(0.55, sq)));
@@ -888,7 +900,15 @@ export function FraggoLobby3D({
         sweepMat.color.copy(_targetGlow);
         sweepMat.opacity = beamSweepRef.current * 0.85;
         sweepRing.visible = true;
+      } else if (poseRef.current === 'ability') {
+        const pulse = (elapsed * 1.6) % 1;
+        sweepRing.position.y = 0.25 + pulse * 2.2;
+        sweepRing.scale.setScalar(1 + pulse * 0.55);
+        sweepMat.color.copy(_targetGlow);
+        sweepMat.opacity = (1 - pulse) * 0.8;
+        sweepRing.visible = true;
       } else {
+        sweepRing.scale.setScalar(1);
         sweepRing.visible = false;
       }
 

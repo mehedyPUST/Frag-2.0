@@ -32,6 +32,8 @@ import {
 } from 'lucide-react';
 import { FragEngine } from './game/engine';
 import {
+  ARENA_HALF_L,
+  ARENA_HALF_W,
   GIFT_CODES,
   HERO_SPECS,
   getEquippedSkin,
@@ -124,6 +126,9 @@ export default function App() {
   const [showMissions, setShowMissions] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showGiftModal, setShowGiftModal] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showScoreboard, setShowScoreboard] = useState(false);
+  const [sensitivity, setSensitivity] = useState(1.0);
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState('');
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
@@ -227,6 +232,28 @@ export default function App() {
     engineRef.current?.setBackgroundPaused(phase === 'title');
   }, [phase]);
 
+  // Reset scoreboard overlay when leaving active match
+  useEffect(() => {
+    if (phase !== 'playing' && showScoreboard) {
+      setShowScoreboard(false);
+    }
+  }, [phase, showScoreboard]);
+
+  // Match Tab scoreboard toggle
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        setShowScoreboard((v) => !v);
+      } else if (e.code === 'Escape' && showScoreboard) {
+        setShowScoreboard(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phase, showScoreboard]);
+
   // Lobby keyboard shortcuts
   useEffect(() => {
     if (phase !== 'title') return;
@@ -237,13 +264,14 @@ export default function App() {
         return;
       }
       if (e.code === 'Escape' || e.code === 'KeyB') {
-        if (showGiftModal) setShowGiftModal(false);
+        if (showSettings) setShowSettings(false);
+        else if (showGiftModal) setShowGiftModal(false);
         else if (showMissions) setShowMissions(false);
         else if (showNotifications) setShowNotifications(false);
         else if (navTab !== 'home') setNavTab('home');
       } else if (e.code === 'KeyM') {
         engineRef.current?.toggleMute();
-      } else if (e.code === 'Enter' && navTab === 'home' && !showGiftModal && !showMissions && !showNotifications) {
+      } else if (e.code === 'Enter' && navTab === 'home' && !showGiftModal && !showMissions && !showNotifications && !showSettings) {
         if (activeUnlocked) {
           engineRef.current?.startMatch(activeHero.engineClass, selectedMode);
         }
@@ -251,7 +279,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, navTab, showGiftModal, showMissions, showNotifications, activeHero, activeUnlocked, selectedMode]);
+  }, [phase, navTab, showGiftModal, showMissions, showNotifications, showSettings, activeHero, activeUnlocked, selectedMode]);
 
   const handleSelectHero = (id: FraggoHeroId) => {
     setPoseMode('idle');
@@ -307,6 +335,7 @@ export default function App() {
     setShowMissions(false);
     setShowNotifications(false);
     setShowGiftModal(false);
+    setShowSettings(false);
     setDeployingMode(mode);
     engineRef.current?.playUiSwitch();
     window.setTimeout(() => {
@@ -566,6 +595,16 @@ export default function App() {
               {hud.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
             <button
+              onClick={() => setShowScoreboard((v) => !v)}
+              className={`h-9 px-2.5 rounded-xl border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 text-[11px] font-display font-extrabold uppercase cursor-pointer ${
+                showScoreboard ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/90 text-white'
+              }`}
+              title="Toggle Scoreboard (Tab)"
+            >
+              <KeyCap dark={!showScoreboard}>TAB</KeyCap>
+              <Trophy className="w-3.5 h-3.5" />
+            </button>
+            <button
               onClick={() => engineRef.current?.togglePause()}
               className="h-9 px-2 rounded-xl bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 cursor-pointer"
             >
@@ -582,15 +621,87 @@ export default function App() {
             </button>
           </div>
 
-          {hud.killFeed.length > 0 && (
-            <div className="pointer-events-none fixed top-3 left-3 z-20 flex flex-col gap-1 max-w-[230px]">
-              {hud.killFeed.map((k) => (
-                <div key={k.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/88 text-[11px] font-bold border-2 border-slate-950">
-                  <span className={k.killerTeam === 'blue' ? 'text-sky-400' : 'text-rose-400'}>{k.killerName}</span>
-                  <span className="text-slate-400">{k.kind === 'elim' ? 'KO' : 'BOOM'}</span>
-                  <span className={k.victimTeam === 'blue' ? 'text-sky-300' : 'text-rose-300'}>{k.victimName}</span>
+          {/* Left Column: Compact Tactical Radar + Killfeed */}
+          <div className="pointer-events-none fixed top-3 left-3 z-20 flex flex-col gap-2">
+            {/* Tactical Minimap / Radar */}
+            <div className="relative w-[94px] h-[142px] rounded-xl bg-slate-950/88 border-[2.5px] border-sky-400/60 shadow-[0_4px_0_rgba(2,6,23,0.85)] overflow-hidden">
+              <div className="absolute inset-x-0 top-1/2 h-[1px] bg-white/15" />
+              <div className="absolute inset-y-0 left-1/2 w-[1px] bg-white/10" />
+              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full border border-white/15" />
+              {hud.radarUnits.map((u) => {
+                const lx = ((u.x + ARENA_HALF_W) / (ARENA_HALF_W * 2)) * 100;
+                const ly = ((u.z + ARENA_HALF_L) / (ARENA_HALF_L * 2)) * 100;
+                if (u.kind === 'core') {
+                  return (
+                    <span
+                      key={u.id}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 w-3 h-3 rotate-45 border border-slate-950"
+                      style={{ left: `${lx}%`, top: `${ly}%`, backgroundColor: u.team === 'blue' ? '#38bdf8' : '#fb7185' }}
+                    />
+                  );
+                }
+                if (u.kind === 'bunker') {
+                  return (
+                    <span
+                      key={u.id}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 w-2.5 h-2 rounded-[2px] border border-slate-950"
+                      style={{ left: `${lx}%`, top: `${ly}%`, backgroundColor: u.team === 'blue' ? '#0ea5e9' : '#f43f5e' }}
+                    />
+                  );
+                }
+                if (u.isPlayer) {
+                  return (
+                    <span
+                      key={u.id}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-0 h-0 border-l-[4px] border-r-[4px] border-b-[9px] border-l-transparent border-r-transparent border-b-amber-300"
+                      style={{
+                        left: `${lx}%`,
+                        top: `${ly}%`,
+                        transform: `translate(-50%, -50%) rotate(${(-u.yaw * 180) / Math.PI + 180}deg)`,
+                      }}
+                    />
+                  );
+                }
+                return (
+                  <span
+                    key={u.id}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full border border-slate-950"
+                    style={{ left: `${lx}%`, top: `${ly}%`, backgroundColor: u.team === 'blue' ? '#7dd3fc' : '#fda4af' }}
+                  />
+                );
+              })}
+              <span className="absolute bottom-0.5 right-1 text-[8px] font-display font-bold uppercase tracking-wider text-sky-300/80">
+                SOLARIS
+              </span>
+            </div>
+
+            {hud.killFeed.length > 0 && (
+              <div className="flex flex-col gap-1 max-w-[230px]">
+                {hud.killFeed.map((k) => (
+                  <div key={k.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/88 text-[11px] font-bold border-2 border-slate-950">
+                    <span className={k.killerTeam === 'blue' ? 'text-sky-400' : 'text-rose-400'}>{k.killerName}</span>
+                    <span className="text-slate-400">{k.kind === 'elim' ? 'KO' : 'BOOM'}</span>
+                    <span className={k.victimTeam === 'blue' ? 'text-sky-300' : 'text-rose-300'}>{k.victimName}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Multi-Kill / Ultimate / Match Start Banner */}
+          {hud.bannerText && (
+            <div className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center text-center">
+              <div
+                className="font-display text-4xl md:text-5xl font-extrabold italic uppercase tracking-wider frag-text-stroke leading-none drop-shadow-[0_5px_0_rgba(2,6,23,0.9)]"
+                style={{ color: hud.bannerColor || '#facc15' }}
+              >
+                {hud.bannerText}
+              </div>
+              {hud.bannerSub && (
+                <div className="mt-1 px-3 py-0.5 rounded-md bg-slate-950/88 border border-white/20 font-display text-xs font-extrabold uppercase tracking-widest text-white">
+                  {hud.bannerSub}
                 </div>
-              ))}
+              )}
             </div>
           )}
 
@@ -606,6 +717,18 @@ export default function App() {
               <div key={hitState.id} className="absolute top-1/2 left-1/2 w-7 h-7 animate-hitmarker-pop">
                 <span className="absolute top-1/2 left-1/2 w-6 h-[3px] -translate-x-1/2 -translate-y-1/2 rotate-45" style={{ backgroundColor: hitState.elim ? '#ef4444' : hitState.crit ? '#facc15' : '#ffffff' }} />
                 <span className="absolute top-1/2 left-1/2 w-6 h-[3px] -translate-x-1/2 -translate-y-1/2 -rotate-45" style={{ backgroundColor: hitState.elim ? '#ef4444' : hitState.crit ? '#facc15' : '#ffffff' }} />
+              </div>
+            )}
+            {/* Directional Hit-Damage Indicator Arc */}
+            {hud.hitIndicatorAlpha > 0.02 && hud.hitIndicatorAngle !== null && (
+              <div
+                className="pointer-events-none absolute top-1/2 left-1/2 w-28 h-28"
+                style={{
+                  opacity: Math.min(1, hud.hitIndicatorAlpha),
+                  transform: `translate(-50%, -50%) rotate(${(hud.hitIndicatorAngle * 180) / Math.PI}deg)`,
+                }}
+              >
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 w-12 h-2.5 rounded-b-full bg-gradient-to-b from-rose-500 to-rose-400/20 shadow-[0_0_14px_rgba(244,63,94,0.85)]" />
               </div>
             )}
           </div>
@@ -658,6 +781,8 @@ export default function App() {
           {/* Multi-touch Mobile Controls (shown automatically on mobile/tablet viewports) */}
           <MobileControls
             abilityReady={hud.abilityCooldownPct >= 1}
+            ultimatePct={hud.ultimatePct}
+            ultimateActive={hud.ultimateActive}
             isAiming={hud.isAiming}
             reloading={hud.reloading}
             onMove={(x, y) => engineRef.current?.setMobileMove(x, y)}
@@ -667,6 +792,7 @@ export default function App() {
             onJump={() => engineRef.current?.triggerJump()}
             onReload={() => engineRef.current?.triggerReload()}
             onAbility={() => engineRef.current?.triggerAbility()}
+            onUltimate={() => engineRef.current?.triggerUltimate()}
           />
 
           <div className="fixed bottom-3.5 left-3.5 z-20 flex flex-col gap-1 px-3.5 py-2.5 rounded-2xl bg-slate-950/90 border-[3px] border-slate-950 min-w-[205px]">
@@ -707,11 +833,38 @@ export default function App() {
           </div>
 
           <div className="fixed bottom-3.5 right-3.5 z-20 flex items-stretch gap-2">
+            {/* Ultimate Ability HUD Button (U) */}
+            <button
+              onClick={() => engineRef.current?.triggerUltimate()}
+              disabled={hud.ultimatePct < 1}
+              className={`relative flex flex-col items-center justify-center px-3 py-2 rounded-2xl border-[3px] border-slate-950 min-w-[92px] overflow-hidden cursor-pointer ${
+                hud.ultimateActive
+                  ? 'bg-gradient-to-b from-fuchsia-400 to-amber-400 text-slate-950 shadow-[0_0_22px_rgba(250,204,21,0.75)]'
+                  : hud.ultimatePct >= 1
+                  ? 'bg-gradient-to-b from-amber-300 via-yellow-400 to-orange-500 text-slate-950 shadow-[0_0_18px_rgba(250,204,21,0.65)]'
+                  : 'bg-slate-900/90 text-slate-300'
+              }`}
+            >
+              {hud.ultimatePct < 1 && (
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-0 bg-amber-400/25 origin-bottom transition-all duration-150"
+                  style={{ height: `${Math.round(Math.max(0, Math.min(1, hud.ultimatePct)) * 100)}%` }}
+                />
+              )}
+              <Sparkles className="relative z-10 w-5 h-5" />
+              <span className="relative z-10 font-display text-[11px] font-extrabold uppercase whitespace-nowrap">
+                {hud.ultimateActive ? 'ACTIVE' : hud.ultimatePct >= 1 ? 'ULT READY' : `${Math.round(hud.ultimatePct * 100)}%`}
+              </span>
+              <span className="relative z-10 text-[9px] font-bold flex items-center gap-1 mt-0.5 truncate max-w-[82px]">
+                <KeyCap dark={hud.ultimatePct < 1}>U</KeyCap>
+              </span>
+            </button>
+
             <button
               onClick={() => engineRef.current?.triggerAbility()}
               disabled={hud.abilityCooldownPct < 1}
               className={`relative flex flex-col items-center justify-center px-3.5 py-2 rounded-2xl border-[3px] border-slate-950 min-w-[96px] overflow-hidden cursor-pointer ${
-                hud.abilityCooldownPct >= 1 ? 'bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950' : 'bg-slate-900/90 text-slate-300'
+                hud.abilityCooldownPct >= 1 ? 'bg-gradient-to-b from-sky-300 to-cyan-500 text-slate-950' : 'bg-slate-900/90 text-slate-300'
               }`}
             >
               <Zap className="w-5 h-5" />
@@ -728,6 +881,70 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          {/* Live 8-Hero Match Scoreboard Modal (Tab) */}
+          {showScoreboard && (
+            <div className="fixed inset-0 z-40 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(2,6,23,0.78)' }}>
+              <div className="relative w-full max-w-2xl rounded-3xl bg-slate-950 border-[4px] border-sky-400/70 shadow-[0_12px_0_#020617] p-5">
+                <button
+                  onClick={() => setShowScoreboard(false)}
+                  className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-slate-900 border-2 border-slate-700 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <div className="flex items-center justify-between pr-10 mb-4">
+                  <h2 className="font-display text-3xl font-extrabold italic uppercase frag-text-stroke">Live Scoreboard</h2>
+                  <div className="font-display text-2xl font-extrabold italic tabular-nums">
+                    <span className="text-sky-400">{hud.blueScore}</span>
+                    <span className="text-slate-500 mx-2">–</span>
+                    <span className="text-rose-400">{hud.redScore}</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {(['blue', 'red'] as const).map((team) => {
+                    const rows = hud.scoreboard.filter((r) => r.team === team);
+                    return (
+                      <div key={team} className={`rounded-2xl border-2 p-3 ${team === 'blue' ? 'border-sky-500/50 bg-sky-950/35' : 'border-rose-500/50 bg-rose-950/35'}`}>
+                        <div className={`font-display text-sm font-extrabold uppercase tracking-wider mb-2 ${team === 'blue' ? 'text-sky-300' : 'text-rose-300'}`}>
+                          {team === 'blue' ? 'Blue Squad (You)' : 'Red Squad'}
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                          {rows.map((r) => (
+                            <div
+                              key={r.id}
+                              className={`flex items-center gap-2 px-2 py-1.5 rounded-xl border ${
+                                r.isControlled
+                                  ? 'bg-amber-400/20 border-amber-400/80'
+                                  : 'bg-slate-950/75 border-white/10'
+                              } ${!r.alive ? 'opacity-60' : ''}`}
+                            >
+                              <img src={r.portrait} alt={r.name} className="w-8 h-8 rounded-lg object-cover object-top border border-white/20" />
+                              <div className="flex-1 min-w-0">
+                                <div className="font-display text-sm font-extrabold uppercase truncate leading-none">
+                                  {r.name} {r.isControlled && <span className="text-amber-300 text-[10px]">(YOU)</span>}
+                                </div>
+                                <div className="text-[10px] text-slate-400 font-bold tabular-nums mt-0.5">
+                                  {r.damage} DMG {!r.alive && '· KO'}
+                                </div>
+                              </div>
+                              <div className="text-right font-display text-sm font-extrabold tabular-nums">
+                                <span className="text-emerald-300">{r.kills}</span>
+                                <span className="text-slate-500">/</span>
+                                <span className="text-rose-300">{r.deaths}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-3 text-center text-[11px] font-bold uppercase text-slate-400">
+                  Press <KeyCap dark>TAB</KeyCap> to close
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -822,8 +1039,18 @@ export default function App() {
                 onClick={() => engineRef.current?.toggleMute()}
                 className="w-9 h-9 rounded-xl bg-slate-950/90 hover:bg-slate-800 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] flex items-center justify-center cursor-pointer"
                 title={hud?.muted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
+                aria-label="Toggle Mute"
               >
-                {hud?.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Settings className="w-4 h-4 text-white" />}
+                {hud?.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-300" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSettings(true)}
+                className="w-9 h-9 rounded-xl bg-slate-950/90 hover:bg-slate-800 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] flex items-center justify-center cursor-pointer"
+                title="Game Settings"
+                aria-label="Settings"
+              >
+                <Settings className="w-4 h-4 text-white" />
               </button>
             </div>
           </header>
@@ -902,7 +1129,7 @@ export default function App() {
                     >
                       <span className="text-[10px] font-bold uppercase text-sky-300">Mode</span>
                       <span className="font-display text-sm md:text-base font-extrabold italic uppercase whitespace-nowrap">
-                        {selectedMode === 'classic' ? '5v5 Classic*' : selectedMode === 'suddendeath' ? '2x Mayhem' : 'Practice'}
+                        {selectedMode === 'classic' ? '4v4 Classic' : selectedMode === 'suddendeath' ? '2x Mayhem' : 'Practice'}
                       </span>
                     </button>
                     <button
@@ -925,39 +1152,37 @@ export default function App() {
               <div className="w-full h-full flex flex-col lg:flex-row items-stretch justify-between gap-3 py-2 overflow-hidden">
                 {/* Left/Top: Transparent controls over live 3D rotating hero */}
                 <div className="flex-1 flex flex-col justify-between min-h-[190px] pointer-events-none">
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <div className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-950/88 border border-white/20 text-[10px] font-display font-bold uppercase tracking-wider text-amber-300">
                       <Rotate3D className="w-3.5 h-3.5" />
                       <span>Drag 360° · Scroll Zoom</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setPoseMode((p) => (p === 'victory' ? 'idle' : 'victory'))}
-                      className={`pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-display font-extrabold uppercase cursor-pointer ${
-                        poseMode === 'victory'
-                          ? 'bg-amber-400 text-slate-950 border-slate-950'
-                          : 'bg-slate-950/88 text-white border-white/20 hover:border-amber-300'
-                      }`}
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      <span>{poseMode === 'victory' ? 'Victory Pose ON' : 'Victory Pose'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = poseMode === 'inspect' ? 'idle' : 'inspect';
-                        setPoseMode(next);
-                        setCameraPreset(next === 'inspect' ? 'inspect' : 'hero');
-                      }}
-                      className={`pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-display font-extrabold uppercase cursor-pointer ${
-                        poseMode === 'inspect'
-                          ? 'bg-sky-400 text-slate-950 border-slate-950'
-                          : 'bg-slate-950/88 text-white border-white/20 hover:border-sky-300'
-                      }`}
-                    >
-                      <Crosshair className="w-3 h-3" />
-                      <span>{poseMode === 'inspect' ? 'Inspecting Weapon' : 'Inspect Weapon'}</span>
-                    </button>
+                    {(
+                      [
+                        { id: 'idle', label: 'Idle' },
+                        { id: 'shoot', label: 'Fire' },
+                        { id: 'ability', label: 'Ability' },
+                        { id: 'victory', label: 'Victory' },
+                        { id: 'defeat', label: 'Defeat' },
+                        { id: 'inspect', label: 'Inspect' },
+                      ] as const
+                    ).map((pose) => (
+                      <button
+                        key={pose.id}
+                        type="button"
+                        onClick={() => {
+                          setPoseMode(pose.id);
+                          if (pose.id === 'inspect') setCameraPreset('inspect');
+                        }}
+                        className={`pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-display font-extrabold uppercase cursor-pointer transition-colors ${
+                          poseMode === pose.id
+                            ? 'bg-amber-400 text-slate-950 border-slate-950'
+                            : 'bg-slate-950/88 text-white border-white/20 hover:border-amber-300'
+                        }`}
+                      >
+                        <span>{pose.label}</span>
+                      </button>
+                    ))}
                   </div>
 
                   {/* Camera Angle Presets */}
@@ -1038,16 +1263,23 @@ export default function App() {
                     ))}
                   </div>
 
-                  {/* Weapon & Ability Details */}
+                  {/* Weapon, Ability & Ultimate Details */}
                   <div className="grid grid-cols-2 gap-2">
                     <div className="p-2.5 rounded-xl bg-slate-900 border border-amber-400/25">
                       <div className="text-[9px] font-bold uppercase text-amber-300">Weapon · {activeHero.weaponType}</div>
                       <div className="font-display text-sm font-extrabold uppercase leading-tight truncate mt-0.5">{activeHero.weaponName}</div>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-900 border border-sky-400/25">
-                      <div className="text-[9px] font-bold uppercase text-sky-300">Ability</div>
+                      <div className="text-[9px] font-bold uppercase text-sky-300">Ability (E)</div>
                       <div className="font-display text-sm font-extrabold uppercase leading-tight truncate mt-0.5">{activeHero.abilityName}</div>
                       <div className="text-[9px] text-slate-400 leading-snug mt-0.5 line-clamp-2">{activeHero.abilityDesc}</div>
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-slate-900 border border-amber-400/45 flex items-start gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="text-[9px] font-bold uppercase text-amber-300">Ultimate (U) · {activeHero.ultimateName}</div>
+                      <div className="text-[10px] text-slate-200 leading-snug mt-0.5">{activeHero.ultimateDesc}</div>
                     </div>
                   </div>
 
@@ -1138,11 +1370,6 @@ export default function App() {
                             >
                               {unlocked ? `LV ${roster.heroLevels[h.id] ?? 1}` : 'LOCK'}
                             </span>
-                            {!h.hasGun && (
-                              <span className="px-1 py-0.5 rounded bg-slate-950/85 text-[7px] font-display font-bold uppercase text-amber-300 leading-none">
-                                PRV
-                              </span>
-                            )}
                           </div>
                           {!unlocked && (
                             <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-950/85 border border-amber-400 flex items-center justify-center">
@@ -1439,6 +1666,80 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {/* ---------- POPUP: SETTINGS ---------- */}
+          {showSettings && (
+            <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(2,6,23,0.85)' }}>
+              <div className="relative w-full max-w-sm rounded-3xl bg-slate-900 border-[4px] border-slate-950 p-6 shadow-[0_12px_0_#020617]">
+                <button
+                  onClick={() => setShowSettings(false)}
+                  className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-slate-950 border-2 border-slate-700 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <h2 className="font-display text-2xl font-extrabold italic uppercase frag-text-stroke">Settings</h2>
+                <div className="mt-5 flex flex-col gap-4">
+                  <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950 border-2 border-slate-800">
+                    <span className="font-display text-sm font-extrabold uppercase">Sound Effects</span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleMute()}
+                      className={`px-3 py-1 rounded-xl font-display text-xs font-extrabold uppercase border-2 border-slate-950 cursor-pointer flex items-center gap-1.5 ${
+                        hud?.muted ? 'bg-rose-500 text-white' : 'bg-emerald-400 text-slate-950'
+                      }`}
+                    >
+                      {hud?.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                      {hud?.muted ? 'Muted' : 'ON'}
+                    </button>
+                  </div>
+
+                  <div className="p-3 rounded-2xl bg-slate-950 border-2 border-slate-800">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-display text-sm font-extrabold uppercase">Aim Sensitivity</span>
+                      <span className="font-display text-sm font-extrabold text-amber-300 tabular-nums">{sensitivity.toFixed(1)}×</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.4}
+                      max={2.2}
+                      step={0.1}
+                      value={sensitivity}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        setSensitivity(val);
+                        engineRef.current?.setSensitivity(val);
+                      }}
+                      className="w-full accent-amber-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950 border-2 border-slate-800">
+                    <span className="font-display text-sm font-extrabold uppercase">Auto-Fire</span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleAutoFire()}
+                      className={`px-3 py-1 rounded-xl font-display text-xs font-extrabold uppercase border-2 border-slate-950 cursor-pointer ${
+                        hud?.autoFire ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {hud?.autoFire ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950 border-2 border-slate-800">
+                    <span className="font-display text-sm font-extrabold uppercase">Camera View</span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleCameraMode()}
+                      className="px-3 py-1 rounded-xl bg-sky-400 text-slate-950 font-display text-xs font-extrabold uppercase border-2 border-slate-950 cursor-pointer"
+                    >
+                      {hud?.cameraMode === 'first' ? 'First-Person (1P)' : 'Third-Person (3P)'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1506,7 +1807,38 @@ export default function App() {
                 <div className="text-[9px] font-bold uppercase text-slate-400">Trophies</div>
               </div>
             </div>
-            <div className="flex gap-2.5 mt-6">
+            {/* Compact Top Performers Preview */}
+            {hud.scoreboard.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-white/10 text-left">
+                <div className="text-[10px] font-display font-extrabold uppercase tracking-wider text-amber-300 mb-2">
+                  Match MVP &amp; Top Squad
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[...hud.scoreboard]
+                    .sort((a, b) => b.kills * 1000 + b.damage - (a.kills * 1000 + a.damage))
+                    .slice(0, 4)
+                    .map((r, idx) => (
+                      <div
+                        key={r.id}
+                        className={`flex items-center gap-2 p-1.5 rounded-lg border ${
+                          r.team === 'blue' ? 'bg-sky-950/50 border-sky-500/40' : 'bg-rose-950/50 border-rose-500/40'
+                        }`}
+                      >
+                        <img src={r.portrait} alt={r.name} className="w-7 h-7 rounded-md object-cover object-top border border-white/20" />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-display text-[11px] font-extrabold uppercase truncate leading-none">
+                            {idx === 0 ? '★ ' : ''}{r.name}
+                          </div>
+                          <div className="text-[9px] text-slate-300 tabular-nums mt-0.5">
+                            {r.kills} KO · {r.damage} DMG
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+            <div className="flex gap-2.5 mt-5">
               <button onClick={() => handleStartBattle()} className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 border-[3px] border-slate-950 font-display text-2xl font-extrabold italic uppercase cursor-pointer">
                 <KeyCap>Enter</KeyCap><RotateCcw className="w-5 h-5" /><span>Play Again</span>
               </button>

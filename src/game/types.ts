@@ -1,8 +1,8 @@
 export type Team = 'blue' | 'red';
 
-export type HeroClassId = 'dan' | 'vlad' | 'longshot' | 'slimer';
+export type HeroClassId = 'dan' | 'vlad' | 'longshot' | 'slimer' | 'baron' | 'brutus';
 
-export type GalleryHeroId = HeroClassId | 'baron' | 'brute';
+export type GalleryHeroId = HeroClassId | 'brute';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'victory' | 'defeat';
 
@@ -32,6 +32,9 @@ export interface HeroSpec {
   weaponName: string;
   abilityName: string;
   abilityDesc: string;
+  ultimateName: string;
+  ultimateDesc: string;
+  recoil: number;
   maxHp: number;
   speed: number;
   fireRate: number;
@@ -66,15 +69,18 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     weaponName: 'Dual Blasters',
     abilityName: 'Turbo Boost',
     abilityDesc: 'Dash forward and recover 45 HP.',
+    ultimateName: 'Overdrive Barrage',
+    ultimateDesc: '5s rapid-fire overdrive with boosted speed & golden aura.',
+    recoil: 0.012,
     maxHp: 155,
     speed: 11.4,
-    fireRate: 7.2,
+    fireRate: 7.4,
     damage: 16,
     pellets: 2,
-    spread: 0.028,
-    range: 62,
+    spread: 0.024,
+    range: 64,
     magSize: 32,
-    reloadTime: 1.25,
+    reloadTime: 1.2,
     abilityCooldown: 5.0,
     projectileSpeed: 0,
     splashRadius: 0,
@@ -103,15 +109,18 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     weaponName: 'Vamp Rifle',
     abilityName: 'Bat Float',
     abilityDesc: 'Levitate high and drain life with every shot.',
+    ultimateName: 'Blood Nova',
+    ultimateDesc: 'Unleash a crimson drain wave damaging enemies & healing you.',
+    recoil: 0.032,
     maxHp: 140,
     speed: 10.6,
     fireRate: 1.9,
     damage: 42,
     pellets: 1,
     spread: 0.006,
-    range: 92,
+    range: 94,
     magSize: 8,
-    reloadTime: 1.4,
+    reloadTime: 1.35,
     abilityCooldown: 6.5,
     projectileSpeed: 0,
     splashRadius: 0,
@@ -141,15 +150,18 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     weaponName: 'Pirate Rail',
     abilityName: 'Wall Pierce',
     abilityDesc: 'Fire a massive beam piercing walls and shields.',
-    maxHp: 120,
-    speed: 10.2,
+    ultimateName: 'Broadside Volley',
+    ultimateDesc: 'Fire 3 piercing rail cannons simultaneously in a lethal fan.',
+    recoil: 0.044,
+    maxHp: 125,
+    speed: 10.3,
     fireRate: 1.35,
     damage: 58,
     pellets: 1,
     spread: 0.003,
     range: 112,
     magSize: 6,
-    reloadTime: 1.55,
+    reloadTime: 1.5,
     abilityCooldown: 6.0,
     projectileSpeed: 0,
     splashRadius: 0,
@@ -178,18 +190,21 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     weaponName: 'Slime Cannon',
     abilityName: 'Toxic Barrage',
     abilityDesc: 'Launch 3 bouncing slime bombs with big splash.',
+    ultimateName: 'Biohazard Surge',
+    ultimateDesc: 'Lob a 5-bomb toxic ring while restoring 60 HP.',
+    recoil: 0.026,
     maxHp: 195,
-    speed: 9.6,
-    fireRate: 1.75,
+    speed: 9.8,
+    fireRate: 1.8,
     damage: 38,
     pellets: 1,
-    spread: 0.015,
-    range: 64,
+    spread: 0.014,
+    range: 66,
     magSize: 8,
-    reloadTime: 1.5,
+    reloadTime: 1.45,
     abilityCooldown: 6.5,
-    projectileSpeed: 28,
-    splashRadius: 5.2,
+    projectileSpeed: 29,
+    splashRadius: 5.4,
     bounces: 2,
     accentHex: '#22c55e',
     accentNum: 0x22c55e,
@@ -205,79 +220,83 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
       gun: '/assets/heroes/slimer_gun.png',
     },
   },
-};
-
-/** Non-gun heroes shown in Deck gallery only (locked per "only play character who has gun in image") */
-export const NON_GUN_GALLERY: HeroSpec[] = [
-  {
+  baron: {
     id: 'baron',
     name: 'Baron Voodoo',
     title: 'Revive Hacker',
     role: 'Center',
-    bio: 'Uses a voodoo skull staff to revive allies. No gun equipped.',
+    bio: 'Wields an emerald skull staff that fires hex bolts and revives allies.',
     rarity: 'legendary',
-    hasGun: false,
+    hasGun: true,
     weaponName: 'Voodoo Staff',
     abilityName: 'Reanimate',
-    abilityDesc: 'Non-gun hero — gallery preview only.',
-    maxHp: 160,
-    speed: 10.0,
-    fireRate: 0,
-    damage: 0,
-    pellets: 0,
-    spread: 0,
-    range: 0,
-    magSize: 0,
-    reloadTime: 0,
-    abilityCooldown: 0,
-    projectileSpeed: 0,
-    splashRadius: 0,
+    abilityDesc: 'Pulse emerald energy to heal nearby allies & boost speed.',
+    ultimateName: 'Hex Storm',
+    ultimateDesc: 'Detonate a voodoo ring that heals teammates & blasts enemies.',
+    recoil: 0.018,
+    maxHp: 165,
+    speed: 10.6,
+    fireRate: 3.1,
+    damage: 29,
+    pellets: 1,
+    spread: 0.012,
+    range: 70,
+    magSize: 12,
+    reloadTime: 1.25,
+    abilityCooldown: 6.5,
+    projectileSpeed: 42,
+    splashRadius: 3.0,
     accentHex: '#a855f7',
     accentNum: 0xa855f7,
     cardGradFrom: '#7e22ce',
     cardGradTo: '#22c55e',
-    keyHint: '-',
+    keyHint: '5',
     assets: {
       portrait: '/assets/heroes/baron_portrait.png',
       art: '/assets/heroes/baron_art.png',
     },
   },
-  {
-    id: 'brute',
+  brutus: {
+    id: 'brutus',
     name: 'Brutus',
     title: 'Chain Brawler',
-    role: 'Melee',
-    bio: 'Massive shackled pit fighter. No gun equipped.',
+    role: 'Tank',
+    bio: 'Colossal masked gladiator unleashing spiked chain shockwaves.',
     rarity: 'rare',
-    hasGun: false,
+    hasGun: true,
     weaponName: 'Iron Gauntlets',
     abilityName: 'Ground Slam',
-    abilityDesc: 'Non-gun hero — gallery preview only.',
+    abilityDesc: 'Shatter the ground around you, launching enemies back.',
+    ultimateName: 'Titan Rampage',
+    ultimateDesc: 'Leap smash for massive AoE damage & 5s iron armor.',
+    recoil: 0.022,
     maxHp: 280,
-    speed: 8.6,
-    fireRate: 0,
-    damage: 0,
-    pellets: 0,
-    spread: 0,
-    range: 0,
-    magSize: 0,
-    reloadTime: 0,
-    abilityCooldown: 0,
-    projectileSpeed: 0,
-    splashRadius: 0,
+    speed: 9.4,
+    fireRate: 2.3,
+    damage: 44,
+    pellets: 1,
+    spread: 0.02,
+    range: 24,
+    magSize: 10,
+    reloadTime: 1.15,
+    abilityCooldown: 5.5,
+    projectileSpeed: 34,
+    splashRadius: 4.0,
     accentHex: '#f97316',
     accentNum: 0xf97316,
     cardGradFrom: '#ea580c',
     cardGradTo: '#be123c',
-    keyHint: '-',
+    keyHint: '6',
     assets: {
       portrait: '/assets/heroes/brute_portrait.png',
       art: '/assets/heroes/brute_art.png',
     },
   },
-];
+};
 
-export const HERO_ORDER: HeroClassId[] = ['dan', 'vlad', 'longshot', 'slimer'];
+export const NON_GUN_GALLERY: HeroSpec[] = [];
+
+export const HERO_ORDER: HeroClassId[] = ['dan', 'vlad', 'longshot', 'slimer', 'baron', 'brutus'];
 
 export const ARENA_HALF_W = 30;
 export const ARENA_HALF_L = 48;
@@ -450,6 +469,29 @@ export interface WorldMarker {
   kind: 'hero' | 'bunker' | 'core';
 }
 
+export interface RadarUnit {
+  id: string;
+  x: number;
+  z: number;
+  team: Team;
+  kind: 'hero' | 'bunker' | 'core';
+  isPlayer: boolean;
+  yaw: number;
+}
+
+export interface ScoreboardRow {
+  id: string;
+  name: string;
+  heroId: HeroClassId;
+  portrait: string;
+  team: Team;
+  kills: number;
+  deaths: number;
+  damage: number;
+  alive: boolean;
+  isControlled: boolean;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   mode: MatchMode;
@@ -468,6 +510,9 @@ export interface HudSnapshot {
   weaponName: string;
   weaponImg: string;
   abilityName: string;
+  ultimateName: string;
+  ultimatePct: number;
+  ultimateActive: boolean;
   hp: number;
   maxHp: number;
   ammo: number;
@@ -490,6 +535,14 @@ export interface HudSnapshot {
   isAiming: boolean;
   aimBlend: number;
   scopeType: 'none' | 'reddot' | 'scope';
+  hitIndicatorAngle: number | null;
+  hitIndicatorAlpha: number;
+  bannerText: string;
+  bannerSub: string;
+  bannerColor: string;
+  radarUnits: RadarUnit[];
+  scoreboard: ScoreboardRow[];
+  sensitivity: number;
   matchRewardCoins: number;
   matchRewardGems: number;
   matchRewardXp: number;
@@ -621,6 +674,62 @@ export const HERO_SKINS: Record<HeroClassId, HeroSkinDef[]> = {
       cost: 25,
     },
   ],
+  baron: [
+    {
+      id: 'default',
+      name: 'Emerald Hex',
+      rarity: 'legendary',
+      cssFilter: 'none',
+      auraHex: '#4ade80',
+      unlockType: 'free',
+    },
+    {
+      id: 'crimson_oracle',
+      name: 'Crimson Oracle',
+      rarity: 'epic',
+      cssFilter: 'hue-rotate(140deg) saturate(1.35) brightness(1.06)',
+      auraHex: '#f43f5e',
+      unlockType: 'coins',
+      cost: 280,
+    },
+    {
+      id: 'cyber_loa',
+      name: 'Cyber Loa',
+      rarity: 'legendary',
+      cssFilter: 'hue-rotate(240deg) saturate(1.45) brightness(1.1)',
+      auraHex: '#38bdf8',
+      unlockType: 'gems',
+      cost: 35,
+    },
+  ],
+  brutus: [
+    {
+      id: 'default',
+      name: 'Pit Gladiator',
+      rarity: 'rare',
+      cssFilter: 'none',
+      auraHex: '#f97316',
+      unlockType: 'free',
+    },
+    {
+      id: 'iron_titan',
+      name: 'Iron Titan',
+      rarity: 'epic',
+      cssFilter: 'saturate(0.3) contrast(1.15) brightness(1.05)',
+      auraHex: '#94a3b8',
+      unlockType: 'coins',
+      cost: 240,
+    },
+    {
+      id: 'magma_champ',
+      name: 'Magma Champion',
+      rarity: 'legendary',
+      cssFilter: 'hue-rotate(-18deg) saturate(1.5) brightness(1.08)',
+      auraHex: '#ef4444',
+      unlockType: 'gems',
+      cost: 30,
+    },
+  ],
 };
 
 export interface GiftCodeDef {
@@ -679,15 +788,29 @@ export function defaultProfile(): PlayerProfile {
     matches: 0,
     totalElims: 0,
     dailyClaimedDate: '',
-    cardLevels: { dan: 1, vlad: 1, longshot: 1, slimer: 1 },
-    unlockedSkins: { dan: ['default'], vlad: ['default'], longshot: ['default'], slimer: ['default'] },
-    equippedSkins: { dan: 'default', vlad: 'default', longshot: 'default', slimer: 'default' },
+    cardLevels: { dan: 1, vlad: 1, longshot: 1, slimer: 1, baron: 1, brutus: 1 },
+    unlockedSkins: {
+      dan: ['default'],
+      vlad: ['default'],
+      longshot: ['default'],
+      slimer: ['default'],
+      baron: ['default'],
+      brutus: ['default'],
+    },
+    equippedSkins: {
+      dan: 'default',
+      vlad: 'default',
+      longshot: 'default',
+      slimer: 'default',
+      baron: 'default',
+      brutus: 'default',
+    },
     redeemedCodes: [],
   };
 }
 
 export function getHeroSkinDef(heroId: HeroClassId, skinId: string): HeroSkinDef {
-  const list = HERO_SKINS[heroId];
+  const list = HERO_SKINS[heroId] ?? HERO_SKINS.dan;
   return list.find((s) => s.id === skinId) ?? list[0];
 }
 
@@ -715,18 +838,24 @@ export function loadProfile(): PlayerProfile {
         vlad: p.cardLevels?.vlad ?? 1,
         longshot: p.cardLevels?.longshot ?? 1,
         slimer: p.cardLevels?.slimer ?? 1,
+        baron: p.cardLevels?.baron ?? 1,
+        brutus: p.cardLevels?.brutus ?? 1,
       },
       unlockedSkins: {
         dan: Array.isArray(p.unlockedSkins?.dan) ? Array.from(new Set(['default', ...p.unlockedSkins!.dan])) : ['default'],
         vlad: Array.isArray(p.unlockedSkins?.vlad) ? Array.from(new Set(['default', ...p.unlockedSkins!.vlad])) : ['default'],
         longshot: Array.isArray(p.unlockedSkins?.longshot) ? Array.from(new Set(['default', ...p.unlockedSkins!.longshot])) : ['default'],
         slimer: Array.isArray(p.unlockedSkins?.slimer) ? Array.from(new Set(['default', ...p.unlockedSkins!.slimer])) : ['default'],
+        baron: Array.isArray(p.unlockedSkins?.baron) ? Array.from(new Set(['default', ...p.unlockedSkins!.baron])) : ['default'],
+        brutus: Array.isArray(p.unlockedSkins?.brutus) ? Array.from(new Set(['default', ...p.unlockedSkins!.brutus])) : ['default'],
       },
       equippedSkins: {
         dan: typeof p.equippedSkins?.dan === 'string' ? p.equippedSkins.dan : 'default',
         vlad: typeof p.equippedSkins?.vlad === 'string' ? p.equippedSkins.vlad : 'default',
         longshot: typeof p.equippedSkins?.longshot === 'string' ? p.equippedSkins.longshot : 'default',
         slimer: typeof p.equippedSkins?.slimer === 'string' ? p.equippedSkins.slimer : 'default',
+        baron: typeof p.equippedSkins?.baron === 'string' ? p.equippedSkins.baron : 'default',
+        brutus: typeof p.equippedSkins?.brutus === 'string' ? p.equippedSkins.brutus : 'default',
       },
       redeemedCodes: Array.isArray(p.redeemedCodes) ? p.redeemedCodes : [],
     };

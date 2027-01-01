@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
-import { ArrowUp, Crosshair, Flame, RotateCw, Zap } from 'lucide-react';
+import { ArrowUp, Crosshair, Flame, RotateCw, Sparkles, Zap } from 'lucide-react';
 
 interface MobileControlsProps {
   abilityReady: boolean;
+  ultimatePct: number;
+  ultimateActive: boolean;
   isAiming: boolean;
   reloading: boolean;
   onMove: (x: number, y: number) => void;
@@ -12,16 +14,19 @@ interface MobileControlsProps {
   onJump: () => void;
   onReload: () => void;
   onAbility: () => void;
+  onUltimate: () => void;
 }
 
 /**
  * Ergonomic multi-touch mobile shooter controls:
  * - Left thumb virtual analog movement joystick
  * - Right side invisible touch-drag look pad
- * - Right thumb action cluster: FIRE, AIM/ZOOM, JUMP, RELOAD, ABILITY
+ * - Right thumb action cluster: FIRE, AIM/ZOOM, JUMP, RELOAD, ABILITY, ULTIMATE
  */
 export function MobileControls({
   abilityReady,
+  ultimatePct,
+  ultimateActive,
   isAiming,
   reloading,
   onMove,
@@ -31,6 +36,7 @@ export function MobileControls({
   onJump,
   onReload,
   onAbility,
+  onUltimate,
 }: MobileControlsProps) {
   const joyRef = useRef<HTMLDivElement | null>(null);
   const joyPointerId = useRef<number | null>(null);
@@ -154,11 +160,38 @@ export function MobileControls({
               type="button"
               onPointerDown={(e) => {
                 e.stopPropagation();
+                onUltimate();
+              }}
+              className={`relative w-12 h-12 rounded-full border-[3px] border-slate-950 flex flex-col items-center justify-center shadow-[0_4px_0_#020617] active:translate-y-0.5 overflow-hidden ${
+                ultimateActive
+                  ? 'bg-gradient-to-b from-fuchsia-400 to-amber-400 text-slate-950 shadow-[0_0_16px_rgba(250,204,21,0.8)]'
+                  : ultimatePct >= 1
+                  ? 'bg-gradient-to-b from-amber-300 via-yellow-400 to-orange-500 text-slate-950 shadow-[0_0_14px_rgba(250,204,21,0.65)]'
+                  : 'bg-slate-900/80 text-slate-400'
+              }`}
+              style={
+                ultimatePct < 1
+                  ? {
+                      backgroundImage: `conic-gradient(rgba(250,204,21,0.55) ${Math.round(
+                        Math.max(0, Math.min(1, ultimatePct)) * 360
+                      )}deg, rgba(15,23,42,0.85) 0deg)`,
+                    }
+                  : undefined
+              }
+              aria-label="Ultimate"
+            >
+              <Sparkles className="w-4 h-4 relative z-10" />
+              <span className="text-[8px] font-display font-extrabold leading-none relative z-10">ULT</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
                 onAbility();
               }}
               className={`w-12 h-12 rounded-full border-[3px] border-slate-950 flex flex-col items-center justify-center shadow-[0_4px_0_#020617] active:translate-y-0.5 ${
                 abilityReady
-                  ? 'bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950'
+                  ? 'bg-gradient-to-b from-sky-300 to-cyan-500 text-slate-950'
                   : 'bg-slate-900/75 text-slate-500'
               }`}
               aria-label="Ability"
