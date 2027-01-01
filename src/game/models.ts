@@ -528,6 +528,32 @@ export function buildArenaEnvironment(
   const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.2, metalness: 0.65 });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.24, metalness: 0.86 });
 
+  // Illuminated team spawn pads & tactical lane guide strips for instant combat readability
+  const blueGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 });
+  const redGlowMat = new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.72 });
+  const goldGlowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.65 });
+
+  for (const sideZ of [1, -1]) {
+    const pad = new THREE.Mesh(
+      new THREE.RingGeometry(4.2, 5.2, 48),
+      sideZ > 0 ? blueGlowMat : redGlowMat
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(0, 0.04, sideZ * 41);
+    scene.add(pad);
+
+    // 3 interconnected lane guide strips (Center + West + East flank routes)
+    for (const lx of [0, -24.5, 24.5]) {
+      const strip = new THREE.Mesh(
+        new THREE.PlaneGeometry(lx === 0 ? 0.55 : 0.38, 17),
+        lx === 0 ? goldGlowMat : sideZ > 0 ? blueGlowMat : redGlowMat
+      );
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(lx, 0.035, sideZ * 26);
+      scene.add(strip);
+    }
+  }
+
   for (const ob of ARENA_OBSTACLES) {
     const w = ob.maxX - ob.minX;
     const h = ob.maxY - ob.minY;
@@ -542,22 +568,57 @@ export function buildArenaEnvironment(
     mesh.receiveShadow = true;
     scene.add(mesh);
 
-    const trimMat = ob.style === 'platform'
-      ? goldTrimMat
-      : cz > 4
-      ? blueTrimMat
-      : cz < -4
-      ? redTrimMat
-      : goldTrimMat;
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.26, d + 0.2), trimMat);
+    const trimMat =
+      ob.style === 'platform'
+        ? goldTrimMat
+        : cz > 4
+        ? blueTrimMat
+        : cz < -4
+        ? redTrimMat
+        : goldTrimMat;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.22, 0.26, d + 0.22), trimMat);
     cap.position.set(cx, ob.maxY - 0.1, cz);
     cap.receiveShadow = true;
     scene.add(cap);
 
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.16, 0.22, d + 0.16), darkMetalMat);
-    plinth.position.set(cx, 0.11, cz);
+    // Ground plinth cleanly at ob.minY (so elevated parapets sit flush on bridge deck!)
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.18, 0.22, d + 0.18), darkMetalMat);
+    plinth.position.set(cx, ob.minY + 0.11, cz);
     scene.add(plinth);
+
+    // Glowing edge trim strips on elevated combat platforms & tall framing pillars
+    if (ob.style === 'platform') {
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.3, 0.1, d + 0.3),
+        goldGlowMat
+      );
+      strip.position.set(cx, ob.maxY - 0.28, cz);
+      scene.add(strip);
+    } else if (ob.style === 'pillar') {
+      const band = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.16, 0.2, d + 0.16),
+        cz > 0 ? blueGlowMat : redGlowMat
+      );
+      band.position.set(cx, ob.minY + h * 0.65, cz);
+      scene.add(band);
+    }
   }
+
+  // Dramatic overhead steel center-arena bridge arch truss for iconic landmark silhouette
+  const centerArch = new THREE.Mesh(
+    new THREE.TorusGeometry(24, 0.95, 10, 48, Math.PI),
+    darkMetalMat
+  );
+  centerArch.position.set(0, 0, 0);
+  centerArch.rotation.y = Math.PI / 2;
+  scene.add(centerArch);
+  const centerArchGlow = new THREE.Mesh(
+    new THREE.TorusGeometry(23.1, 0.18, 8, 48, Math.PI),
+    goldGlowMat
+  );
+  centerArchGlow.position.set(0, 0, 0);
+  centerArchGlow.rotation.y = Math.PI / 2;
+  scene.add(centerArchGlow);
 
   for (const r of ARENA_RAMPS) {
     const shape = new THREE.Shape();
@@ -575,13 +636,23 @@ export function buildArenaEnvironment(
     mesh.receiveShadow = true;
     scene.add(mesh);
 
+    const slopeAngle = Math.atan2(r.height, r.length);
+    const slopeLen = Math.hypot(r.length, r.height);
+    // Glowing center guide strip up the ramp
+    const guide = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.08, slopeLen - 0.3),
+      r.dirZ === -1 ? blueGlowMat : redGlowMat
+    );
+    guide.position.set(r.x, r.height / 2 + 0.08, r.z);
+    guide.rotation.x = r.dirZ === -1 ? slopeAngle : -slopeAngle;
+    scene.add(guide);
+
     [-r.width / 2, r.width / 2].forEach((sideX) => {
       const rail = new THREE.Mesh(
-        new THREE.BoxGeometry(0.3, 0.36, Math.hypot(r.length, r.height)),
+        new THREE.BoxGeometry(0.32, 0.42, slopeLen),
         r.dirZ === -1 ? blueTrimMat : redTrimMat
       );
-      const slopeAngle = Math.atan2(r.height, r.length);
-      rail.position.set(r.x + sideX, r.height / 2 + 0.14, r.z);
+      rail.position.set(r.x + sideX, r.height / 2 + 0.16, r.z);
       rail.rotation.x = r.dirZ === -1 ? slopeAngle : -slopeAngle;
       scene.add(rail);
     });

@@ -57,6 +57,7 @@ import {
 import { FragCard } from './components/FragCard';
 import { FraggoLobby3D, type LobbyCameraPreset, type LobbyPoseMode } from './components/FraggoLobby3D';
 import { HeroEmblem } from './components/HeroEmblem';
+import { MobileControls } from './components/MobileControls';
 
 type NavTab = 'home' | 'heroes' | 'battle' | 'shop' | 'clan' | 'profile';
 type RoleFilter = 'All' | HeroRoleClass;
@@ -616,14 +617,57 @@ export default function App() {
             </div>
           )}
 
+          {/* Real Optical Sniper Scope / Red-Dot ADS Overlay */}
+          {hud.isAiming && hud.scopeType === 'scope' && (
+            <div className="pointer-events-none fixed inset-0 z-10 flex items-center justify-center">
+              <div
+                className="relative w-[min(78vw,78vh)] h-[min(78vw,78vh)] rounded-full border-[4px] border-amber-400/70"
+                style={{
+                  boxShadow: '0 0 0 9999px rgba(2,6,23,0.92), inset 0 0 55px rgba(2,6,23,0.75)',
+                }}
+              >
+                <div className="absolute inset-x-0 top-1/2 h-[1.5px] -translate-y-1/2 bg-emerald-400/75" />
+                <div className="absolute inset-y-0 left-1/2 w-[1.5px] -translate-x-1/2 bg-emerald-400/75" />
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border-2 border-rose-400" />
+                <div className="absolute top-1/2 left-[35%] w-1.5 h-3 -translate-y-1/2 border-l border-emerald-400/80" />
+                <div className="absolute top-1/2 right-[35%] w-1.5 h-3 -translate-y-1/2 border-r border-emerald-400/80" />
+                <div className="absolute bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-slate-950/90 border border-amber-400/60 font-display text-[10px] font-extrabold uppercase tracking-widest text-amber-300">
+                  {hud.controlledName === 'Long Shot' ? '4.0× OPTIC' : '2.8× VAMP SCOPE'}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {hud.isAiming && hud.scopeType === 'reddot' && (
+            <div
+              className="pointer-events-none fixed inset-0 z-10"
+              style={{ boxShadow: 'inset 0 0 110px 28px rgba(2,6,23,0.52)' }}
+            />
+          )}
+
           {!hud.pointerLocked && (
-            <div className="pointer-events-none fixed top-[60%] left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-lg bg-slate-950/80 text-[11px] font-semibold border border-white/15 flex items-center gap-1.5 whitespace-nowrap">
-              <span>Click arena to lock aim ·</span>
+            <div className="pointer-events-none hidden lg:flex fixed top-[60%] left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-lg bg-slate-950/80 text-[11px] font-semibold border border-white/15 items-center gap-1.5 whitespace-nowrap">
+              <span>Click to aim ·</span>
+              <KeyCap dark>RMB</KeyCap><span>Zoom</span>
               <KeyCap dark>1-4</KeyCap><span>Switch</span>
               <KeyCap dark>B</KeyCap><span>Lobby</span>
               <KeyCap dark>X</KeyCap><span>Exit</span>
             </div>
           )}
+
+          {/* Multi-touch Mobile Controls (shown automatically on mobile/tablet viewports) */}
+          <MobileControls
+            abilityReady={hud.abilityCooldownPct >= 1}
+            isAiming={hud.isAiming}
+            reloading={hud.reloading}
+            onMove={(x, y) => engineRef.current?.setMobileMove(x, y)}
+            onLook={(dx, dy) => engineRef.current?.addLookDelta(dx, dy)}
+            onFire={(down) => engineRef.current?.setMobileFire(down)}
+            onAimToggle={(down) => engineRef.current?.setAiming(down)}
+            onJump={() => engineRef.current?.triggerJump()}
+            onReload={() => engineRef.current?.triggerReload()}
+            onAbility={() => engineRef.current?.triggerAbility()}
+          />
 
           <div className="fixed bottom-3.5 left-3.5 z-20 flex flex-col gap-1 px-3.5 py-2.5 rounded-2xl bg-slate-950/90 border-[3px] border-slate-950 min-w-[205px]">
             <div className="flex items-baseline justify-between gap-2">
@@ -994,15 +1038,16 @@ export default function App() {
                     ))}
                   </div>
 
-                  {/* Weapon & Ability */}
+                  {/* Weapon & Ability Details */}
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="p-2 rounded-xl bg-slate-900 border border-white/10">
-                      <div className="text-[9px] font-bold uppercase text-amber-300">Weapon</div>
-                      <div className="font-display text-sm font-extrabold uppercase leading-tight truncate">{activeHero.weaponName}</div>
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-amber-400/25">
+                      <div className="text-[9px] font-bold uppercase text-amber-300">Weapon · {activeHero.weaponType}</div>
+                      <div className="font-display text-sm font-extrabold uppercase leading-tight truncate mt-0.5">{activeHero.weaponName}</div>
                     </div>
-                    <div className="p-2 rounded-xl bg-slate-900 border border-white/10">
+                    <div className="p-2.5 rounded-xl bg-slate-900 border border-sky-400/25">
                       <div className="text-[9px] font-bold uppercase text-sky-300">Ability</div>
-                      <div className="font-display text-sm font-extrabold uppercase leading-tight truncate">{activeHero.abilityName}</div>
+                      <div className="font-display text-sm font-extrabold uppercase leading-tight truncate mt-0.5">{activeHero.abilityName}</div>
+                      <div className="text-[9px] text-slate-400 leading-snug mt-0.5 line-clamp-2">{activeHero.abilityDesc}</div>
                     </div>
                   </div>
 
@@ -1039,9 +1084,9 @@ export default function App() {
                     </button>
                   )}
 
-                  {/* Class Filter Chips (All 6 Classes) */}
+                  {/* Class Filter Chips */}
                   <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                    {(['All', 'Assault', 'Tank', 'Sniper', 'Support', 'Engineer', 'Specialist'] as const).map((cls) => (
+                    {(['All', 'Assault', 'Tank', 'Sniper', 'Support', 'Specialist'] as const).map((cls) => (
                       <button
                         key={cls}
                         type="button"
@@ -1057,36 +1102,64 @@ export default function App() {
                     ))}
                   </div>
 
-                  {/* Hero Collection Grid */}
-                  <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-3 gap-2">
+                  {/* Hero Collection Cards (1:1 Reference Portraits & Rarity Borders) */}
+                  <div className="grid grid-cols-3 gap-2">
                     {filteredHeroes.map((h) => {
                       const unlocked = roster.unlockedHeroIds.includes(h.id);
                       const isSel = h.id === activeHero.id;
+                      const hRarity = RARITY_COLORS[h.rarity];
                       return (
                         <button
                           key={h.id}
                           type="button"
                           onClick={() => handleSelectHero(h.id)}
-                          className={`relative flex flex-col items-center p-1.5 rounded-2xl border-2 cursor-pointer transition-transform ${
-                            isSel
-                              ? 'border-amber-400 bg-slate-800 scale-[1.03]'
-                              : 'border-slate-800 bg-slate-900/90 hover:border-sky-400/60'
+                          className={`group relative h-[126px] rounded-2xl border-[2.5px] overflow-hidden cursor-pointer text-left transition-transform ${
+                            isSel ? 'scale-[1.04] ring-2 ring-amber-300' : 'hover:scale-[1.02]'
                           }`}
+                          style={{
+                            borderColor: isSel ? '#facc15' : hRarity.hex,
+                            background: `linear-gradient(155deg, ${h.cardGradFrom} 0%, ${h.cardGradTo} 100%)`,
+                            boxShadow: isSel ? `0 0 18px ${hRarity.glow}` : '0 4px 0 #020617',
+                          }}
                         >
-                          <div className={`relative ${!unlocked ? 'opacity-65' : ''}`}>
-                            <HeroEmblem hero={h} size="sm" />
-                            {!unlocked && (
-                              <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-slate-950 border border-amber-400 flex items-center justify-center">
-                                <Lock className="w-3 h-3 text-amber-300" />
+                          <img
+                            src={h.portraitUrl}
+                            alt={h.name}
+                            draggable={false}
+                            className={`w-full h-full object-cover object-top select-none pointer-events-none ${
+                              !unlocked ? 'grayscale opacity-65' : ''
+                            }`}
+                          />
+                          <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent" />
+                          <div className="absolute top-1 left-1 right-1 flex items-center justify-between gap-1">
+                            <span
+                              className="px-1 py-0.5 rounded text-[8px] font-display font-extrabold uppercase text-slate-950 leading-none"
+                              style={{ backgroundColor: hRarity.hex }}
+                            >
+                              {unlocked ? `LV ${roster.heroLevels[h.id] ?? 1}` : 'LOCK'}
+                            </span>
+                            {!h.hasGun && (
+                              <span className="px-1 py-0.5 rounded bg-slate-950/85 text-[7px] font-display font-bold uppercase text-amber-300 leading-none">
+                                PRV
                               </span>
                             )}
                           </div>
-                          <span className="mt-1 font-display text-xs font-extrabold uppercase leading-none truncate max-w-full">
-                            {h.name}
-                          </span>
-                          <span className="text-[9px] font-bold uppercase text-slate-400 leading-tight">
-                            {unlocked ? `LV ${roster.heroLevels[h.id] ?? 1}` : h.unlockCoins ? `${h.unlockCoins}c` : `${h.unlockGems}g`}
-                          </span>
+                          {!unlocked && (
+                            <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-950/85 border border-amber-400 flex items-center justify-center">
+                              <Lock className="w-3.5 h-3.5 text-amber-300" />
+                            </span>
+                          )}
+                          <div className="absolute inset-x-1.5 bottom-1">
+                            <div className="font-display text-xs font-extrabold uppercase italic leading-none text-white truncate drop-shadow">
+                              {h.name}
+                            </div>
+                            <div
+                              className="text-[8px] font-bold uppercase leading-tight mt-0.5 truncate"
+                              style={{ color: HERO_CLASS_COLOR[h.heroClass] }}
+                            >
+                              {h.heroClass}
+                            </div>
+                          </div>
                         </button>
                       );
                     })}
@@ -1408,6 +1481,30 @@ export default function App() {
               <div><div className="font-display text-3xl font-extrabold">{hud.playerKills}</div><div className="text-xs font-bold uppercase text-slate-400">Elims</div></div>
               <div><div className="font-display text-3xl font-extrabold">{hud.bunkersDestroyed}</div><div className="text-xs font-bold uppercase text-slate-400">Bunkers</div></div>
               <div><div className="font-display text-3xl font-extrabold">{hud.playerDamage}</div><div className="text-xs font-bold uppercase text-slate-400">Damage</div></div>
+            </div>
+            <div className="mt-4 grid grid-cols-4 gap-2 text-center tabular-nums">
+              <div className="p-2 rounded-xl bg-slate-950/90 border border-amber-400/40">
+                <Coins className="w-4 h-4 text-amber-400 mx-auto" />
+                <div className="font-display text-lg font-extrabold text-amber-300">+{hud.matchRewardCoins}</div>
+                <div className="text-[9px] font-bold uppercase text-slate-400">Coins</div>
+              </div>
+              <div className="p-2 rounded-xl bg-slate-950/90 border border-fuchsia-400/40">
+                <Gem className="w-4 h-4 text-fuchsia-400 mx-auto" />
+                <div className="font-display text-lg font-extrabold text-fuchsia-300">+{hud.matchRewardGems}</div>
+                <div className="text-[9px] font-bold uppercase text-slate-400">Gems</div>
+              </div>
+              <div className="p-2 rounded-xl bg-slate-950/90 border border-sky-400/40">
+                <Sparkles className="w-4 h-4 text-sky-400 mx-auto" />
+                <div className="font-display text-lg font-extrabold text-sky-300">+{hud.matchRewardXp}</div>
+                <div className="text-[9px] font-bold uppercase text-slate-400">XP</div>
+              </div>
+              <div className="p-2 rounded-xl bg-slate-950/90 border border-emerald-400/40">
+                <Trophy className="w-4 h-4 text-emerald-400 mx-auto" />
+                <div className={`font-display text-lg font-extrabold ${hud.matchRewardTrophies >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                  {hud.matchRewardTrophies >= 0 ? `+${hud.matchRewardTrophies}` : hud.matchRewardTrophies}
+                </div>
+                <div className="text-[9px] font-bold uppercase text-slate-400">Trophies</div>
+              </div>
             </div>
             <div className="flex gap-2.5 mt-6">
               <button onClick={() => handleStartBattle()} className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 border-[3px] border-slate-950 font-display text-2xl font-extrabold italic uppercase cursor-pointer">

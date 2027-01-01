@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { Lock, Rotate3D } from 'lucide-react';
 import type { HeroSpec } from '../game/types';
 import { getHeroById, mapEngineHeroToFraggo } from '../game/roster';
-import { HeroEmblem } from './HeroEmblem';
 
 interface FragCardProps {
   spec: HeroSpec;
@@ -34,13 +33,15 @@ export function FragCard({
 }: FragCardProps) {
   const cardRef = useRef<HTMLButtonElement | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 35, active: false });
+  const hero = getHeroById(mapEngineHeroToFraggo(spec.id));
+  const portraitSrc = spec.assets?.portrait || hero.portraitUrl;
 
   const dims =
     size === 'sm'
-      ? 'w-[86px] h-[112px]'
+      ? 'w-[86px] h-[116px]'
       : size === 'lg'
-      ? 'w-[172px] h-[228px]'
-      : 'w-[138px] h-[186px]';
+      ? 'w-[172px] h-[232px]'
+      : 'w-[140px] h-[192px]';
 
   const handleMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (size === 'sm') return;
@@ -49,8 +50,8 @@ export function FragCard({
     const px = (e.clientX - rect.left) / rect.width;
     const py = (e.clientY - rect.top) / rect.height;
     setTilt({
-      rx: (0.5 - py) * 16,
-      ry: (px - 0.5) * 18,
+      rx: (0.5 - py) * 14,
+      ry: (px - 0.5) * 16,
       gx: px * 100,
       gy: py * 100,
       active: true,
@@ -84,17 +85,34 @@ export function FragCard({
           : 'border-slate-950 shadow-[0_6px_0_rgba(15,23,42,0.9)]'
       }`}
       style={{
-        background: `linear-gradient(160deg, ${spec.cardGradFrom} 0%, ${spec.cardGradTo} 100%)`,
+        background: `linear-gradient(160deg, ${hero.cardGradFrom} 0%, ${hero.cardGradTo} 100%)`,
         transform: transformStr,
         transition: tilt.active ? 'transform 60ms linear' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
         transformStyle: 'preserve-3d',
       }}
     >
-      {/* Holographic foil sheen following cursor for 3D collectible depth */}
+      {/* Matching character portrait filling the card window */}
+      <div className="absolute inset-0 z-0 overflow-hidden">
+        <img
+          src={portraitSrc}
+          alt={spec.name}
+          draggable={false}
+          className={`w-full h-full object-cover object-top select-none pointer-events-none ${
+            !spec.hasGun ? 'grayscale-[0.45] opacity-85' : ''
+          }`}
+          style={{
+            transform: 'skewX(4deg) scale(1.12)',
+            filter: skinFilter === 'none' ? undefined : skinFilter,
+          }}
+        />
+        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent" />
+      </div>
+
+      {/* Holographic foil sheen following cursor */}
       <div
         className="pointer-events-none absolute inset-0 z-20 transition-opacity duration-200"
         style={{
-          opacity: tilt.active ? 0.38 : 0.14,
+          opacity: tilt.active ? 0.36 : 0.12,
           background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.18) 38%, rgba(255,255,255,0) 68%)`,
         }}
       />
@@ -108,9 +126,9 @@ export function FragCard({
           className="px-1.5 py-0.5 rounded text-[10px] font-display font-extrabold uppercase tracking-wide text-slate-950 border border-slate-950/60 leading-none"
           style={{ backgroundColor: RARITY_BORDER[spec.rarity] }}
         >
-          {spec.hasGun ? `LV ${level}` : 'NO GUN'}
+          {spec.hasGun ? `LV ${level}` : 'PREVIEW'}
         </span>
-        {spec.hasGun && (
+        {spec.hasGun && spec.keyHint && (
           <span className="min-w-[18px] h-[18px] px-1 rounded bg-slate-950/90 text-[#facc15] border border-amber-300/60 font-display text-[11px] font-extrabold flex items-center justify-center leading-none">
             {spec.keyHint}
           </span>
@@ -123,31 +141,20 @@ export function FragCard({
         )}
       </div>
 
-      {/* Stylized hero class emblem matching the 3D hero silhouette */}
-      <div className="relative flex-1 flex items-center justify-center overflow-hidden px-1">
+      {/* Preview lock icon */}
+      {!spec.hasGun && (
         <div
-          className={`flex items-center justify-center transition-transform duration-150 ${
-            !spec.hasGun ? 'grayscale-[0.5] opacity-80' : ''
-          }`}
-          style={{
-            transform: tilt.active ? 'skewX(4deg) scale(1.08)' : 'skewX(4deg)',
-            filter: skinFilter === 'none' ? undefined : skinFilter,
-          }}
+          className="relative z-10 flex-1 flex items-center justify-center"
+          style={{ transform: 'skewX(4deg)' }}
         >
-          <HeroEmblem hero={getHeroById(mapEngineHeroToFraggo(spec.id))} size={size === 'sm' ? 'sm' : size === 'lg' ? 'lg' : 'md'} />
-        </div>
-        {!spec.hasGun && (
-          <div
-            className="absolute inset-0 flex items-center justify-center bg-slate-950/45 rounded-md"
-            style={{ transform: 'skewX(4deg)' }}
-          >
-            <Lock className="w-7 h-7 text-white drop-shadow" />
+          <div className="p-2 rounded-full bg-slate-950/65 border border-white/25">
+            <Lock className="w-5 h-5 text-white drop-shadow" />
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Bottom heavy nameplate */}
-      <div className="relative z-10 bg-slate-950 px-1.5 py-1 text-white">
+      <div className="relative z-10 bg-slate-950/95 px-1.5 py-1 text-white border-t border-white/10">
         <div
           className="font-display font-extrabold uppercase italic tracking-wide leading-none truncate"
           style={{
@@ -162,7 +169,7 @@ export function FragCard({
             className="text-[10px] text-slate-300 leading-tight mt-0.5 truncate"
             style={{ transform: 'skewX(4deg)' }}
           >
-            {spec.role} · {spec.weaponName}
+            {hero.heroClass} · {hero.weaponName}
           </div>
         )}
         {footer}

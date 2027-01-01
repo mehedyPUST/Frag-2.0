@@ -306,7 +306,8 @@ export interface RampDef {
   width: number;
   length: number;
   height: number;
-  dirZ: 1 | -1;
+  dirZ: -1 | 1;
+  targetPlatformId?: string;
 }
 
 export interface JumpPadDef {
@@ -319,46 +320,75 @@ export interface JumpPadDef {
 
 export const ARENA_PLATFORM: AABB = {
   id: 'mid-bridge',
-  minX: -10,
-  maxX: 10,
+  minX: -11,
+  maxX: 11,
   minY: 0,
-  maxY: 2.2,
-  minZ: -5.5,
-  maxZ: 5.5,
+  maxY: 2.4,
+  minZ: -6.5,
+  maxZ: 6.5,
   walkableTop: true,
   style: 'platform',
 };
 
 export const ARENA_RAMPS: RampDef[] = [
-  { id: 'ramp-blue', x: 0, z: 9.0, width: 7.4, length: 7.0, height: 2.2, dirZ: -1 },
-  { id: 'ramp-red', x: 0, z: -9.0, width: 7.4, length: 7.0, height: 2.2, dirZ: 1 },
+  // Central Command Bridge ramps (wide, smooth dual-side access)
+  { id: 'ramp-blue-mid', x: 0, z: 10.75, width: 8.4, length: 8.5, height: 2.4, dirZ: -1, targetPlatformId: 'mid-bridge' },
+  { id: 'ramp-red-mid', x: 0, z: -10.75, width: 8.4, length: 8.5, height: 2.4, dirZ: 1, targetPlatformId: 'mid-bridge' },
+  // West Elevated Flank Balcony ramps
+  { id: 'ramp-west-b', x: -24.5, z: 16.5, width: 5.6, length: 9.0, height: 2.8, dirZ: -1, targetPlatformId: 'west-deck' },
+  { id: 'ramp-west-r', x: -24.5, z: -16.5, width: 5.6, length: 9.0, height: 2.8, dirZ: 1, targetPlatformId: 'west-deck' },
+  // East Elevated Flank Balcony ramps
+  { id: 'ramp-east-b', x: 24.5, z: 16.5, width: 5.6, length: 9.0, height: 2.8, dirZ: -1, targetPlatformId: 'east-deck' },
+  { id: 'ramp-east-r', x: 24.5, z: -16.5, width: 5.6, length: 9.0, height: 2.8, dirZ: 1, targetPlatformId: 'east-deck' },
 ];
 
 export const ARENA_JUMP_PADS: JumpPadDef[] = [
-  { id: 'jpad-west-b', x: -21, z: 7, radius: 2.0, boostY: 17.5 },
-  { id: 'jpad-east-b', x: 21, z: 7, radius: 2.0, boostY: 17.5 },
-  { id: 'jpad-west-r', x: -21, z: -7, radius: 2.0, boostY: 17.5 },
-  { id: 'jpad-east-r', x: 21, z: -7, radius: 2.0, boostY: 17.5 },
+  { id: 'jpad-mid-w', x: -15.5, z: 0, radius: 2.0, boostY: 18.0 },
+  { id: 'jpad-mid-e', x: 15.5, z: 0, radius: 2.0, boostY: 18.0 },
+  { id: 'jpad-b-w', x: -18, z: 27, radius: 1.9, boostY: 16.5 },
+  { id: 'jpad-b-e', x: 18, z: 27, radius: 1.9, boostY: 16.5 },
+  { id: 'jpad-r-w', x: -18, z: -27, radius: 1.9, boostY: 16.5 },
+  { id: 'jpad-r-e', x: 18, z: -27, radius: 1.9, boostY: 16.5 },
 ];
 
 export const ARENA_OBSTACLES: AABB[] = [
+  // Central Elevated Command Overlook
   ARENA_PLATFORM,
-  { id: 'mid-p-w', minX: -16.5, maxX: -13.5, minY: 0, maxY: 4.4, minZ: -2.2, maxZ: 2.2, style: 'pillar' },
-  { id: 'mid-p-e', minX: 13.5, maxX: 16.5, minY: 0, maxY: 4.4, minZ: -2.2, maxZ: 2.2, style: 'pillar' },
+  // Side Sniper/Flank Elevated Balconies (connected to North & South ramps!)
+  { id: 'west-deck', minX: -28.0, maxX: -21.0, minY: 0, maxY: 2.8, minZ: -12.0, maxZ: 12.0, walkableTop: true, style: 'platform' },
+  { id: 'east-deck', minX: 21.0, maxX: 28.0, minY: 0, maxY: 2.8, minZ: -12.0, maxZ: 12.0, walkableTop: true, style: 'platform' },
 
-  { id: 'cov-b-mid-w', minX: -11.5, maxX: -6.5, minY: 0, maxY: 2.1, minZ: 16.0, maxZ: 18.0, style: 'cover' },
-  { id: 'cov-b-mid-e', minX: 6.5, maxX: 11.5, minY: 0, maxY: 2.1, minZ: 16.0, maxZ: 18.0, style: 'cover' },
-  { id: 'cov-b-flank-w', minX: -24.5, maxX: -19.5, minY: 0, maxY: 2.8, minZ: 19.0, maxZ: 21.2, style: 'wall' },
-  { id: 'cov-b-flank-e', minX: 19.5, maxX: 24.5, minY: 0, maxY: 2.8, minZ: 19.0, maxZ: 21.2, style: 'wall' },
-  { id: 'cov-b-base-l', minX: -9.5, maxX: -4.5, minY: 0, maxY: 2.0, minZ: 31.5, maxZ: 33.2, style: 'cover' },
-  { id: 'cov-b-base-r', minX: 4.5, maxX: 9.5, minY: 0, maxY: 2.0, minZ: 31.5, maxZ: 33.2, style: 'cover' },
+  // Central Bridge Chest-High Tactical Parapets (great head-peek cover on high ground!)
+  { id: 'mid-parapet-w', minX: -10.6, maxX: -9.6, minY: 2.4, maxY: 3.7, minZ: -4.2, maxZ: 4.2, style: 'cover' },
+  { id: 'mid-parapet-e', minX: 9.6, maxX: 10.6, minY: 2.4, maxY: 3.7, minZ: -4.2, maxZ: 4.2, style: 'cover' },
 
-  { id: 'cov-r-mid-w', minX: -11.5, maxX: -6.5, minY: 0, maxY: 2.1, minZ: -18.0, maxZ: -16.0, style: 'cover' },
-  { id: 'cov-r-mid-e', minX: 6.5, maxX: 11.5, minY: 0, maxY: 2.1, minZ: -18.0, maxZ: -16.0, style: 'cover' },
-  { id: 'cov-r-flank-w', minX: -24.5, maxX: -19.5, minY: 0, maxY: 2.8, minZ: -21.2, maxZ: -19.0, style: 'wall' },
-  { id: 'cov-r-flank-e', minX: 19.5, maxX: 24.5, minY: 0, maxY: 2.8, minZ: -21.2, maxZ: -19.0, style: 'wall' },
-  { id: 'cov-r-base-l', minX: -9.5, maxX: -4.5, minY: 0, maxY: 2.0, minZ: -33.2, maxZ: -31.5, style: 'cover' },
-  { id: 'cov-r-base-r', minX: 4.5, maxX: 9.5, minY: 0, maxY: 2.0, minZ: -33.2, maxZ: -31.5, style: 'cover' },
+  // Central Plaza Framing Pillars (create crisp cover lanes beneath sky-bridge)
+  { id: 'mid-col-nw', minX: -13.2, maxX: -11.4, minY: 0, maxY: 5.2, minZ: -12.5, maxZ: -10.5, style: 'pillar' },
+  { id: 'mid-col-ne', minX: 11.4, maxX: 13.2, minY: 0, maxY: 5.2, minZ: -12.5, maxZ: -10.5, style: 'pillar' },
+  { id: 'mid-col-sw', minX: -13.2, maxX: -11.4, minY: 0, maxY: 5.2, minZ: 10.5, maxZ: 12.5, style: 'pillar' },
+  { id: 'mid-col-se', minX: 11.4, maxX: 13.2, minY: 0, maxY: 5.2, minZ: 10.5, maxZ: 12.5, style: 'pillar' },
+
+  // Blue Side Tactical L-Walls & Mid Lane Cover
+  { id: 'b-wall-mid-w', minX: -12.5, maxX: -6.5, minY: 0, maxY: 2.5, minZ: 19.0, maxZ: 20.8, style: 'wall' },
+  { id: 'b-wall-mid-e', minX: 6.5, maxX: 12.5, minY: 0, maxY: 2.5, minZ: 19.0, maxZ: 20.8, style: 'wall' },
+  { id: 'b-cov-wing-w', minX: -20.5, maxX: -15.5, minY: 0, maxY: 2.1, minZ: 23.0, maxZ: 24.6, style: 'cover' },
+  { id: 'b-cov-wing-e', minX: 15.5, maxX: 20.5, minY: 0, maxY: 2.1, minZ: 23.0, maxZ: 24.6, style: 'cover' },
+  // Blue Spawn Compound Defensive Walls
+  { id: 'b-spawn-l', minX: -11.5, maxX: -5.2, minY: 0, maxY: 2.6, minZ: 33.0, maxZ: 34.8, style: 'wall' },
+  { id: 'b-spawn-r', minX: 5.2, maxX: 11.5, minY: 0, maxY: 2.6, minZ: 33.0, maxZ: 34.8, style: 'wall' },
+  { id: 'b-spawn-gate-w', minX: -24.0, maxX: -18.5, minY: 0, maxY: 3.8, minZ: 34.0, maxZ: 35.8, style: 'pillar' },
+  { id: 'b-spawn-gate-e', minX: 18.5, maxX: 24.0, minY: 0, maxY: 3.8, minZ: 34.0, maxZ: 35.8, style: 'pillar' },
+
+  // Red Side Tactical L-Walls & Mid Lane Cover (perfect symmetry!)
+  { id: 'r-wall-mid-w', minX: -12.5, maxX: -6.5, minY: 0, maxY: 2.5, minZ: -20.8, maxZ: -19.0, style: 'wall' },
+  { id: 'r-wall-mid-e', minX: 6.5, maxX: 12.5, minY: 0, maxY: 2.5, minZ: -20.8, maxZ: -19.0, style: 'wall' },
+  { id: 'r-cov-wing-w', minX: -20.5, maxX: -15.5, minY: 0, maxY: 2.1, minZ: -24.6, maxZ: -23.0, style: 'cover' },
+  { id: 'r-cov-wing-e', minX: 15.5, maxX: 20.5, minY: 0, maxY: 2.1, minZ: -24.6, maxZ: -23.0, style: 'cover' },
+  // Red Spawn Compound Defensive Walls
+  { id: 'r-spawn-l', minX: -11.5, maxX: -5.2, minY: 0, maxY: 2.6, minZ: -34.8, maxZ: -33.0, style: 'wall' },
+  { id: 'r-spawn-r', minX: 5.2, maxX: 11.5, minY: 0, maxY: 2.6, minZ: -34.8, maxZ: -33.0, style: 'wall' },
+  { id: 'r-spawn-gate-w', minX: -24.0, maxX: -18.5, minY: 0, maxY: 3.8, minZ: -35.8, maxZ: -34.0, style: 'pillar' },
+  { id: 'r-spawn-gate-e', minX: 18.5, maxX: 24.0, minY: 0, maxY: 3.8, minZ: -35.8, maxZ: -34.0, style: 'pillar' },
 ];
 
 export interface SquadMemberHud {
@@ -457,6 +487,13 @@ export interface HudSnapshot {
   structures: StructureHud[];
   killFeed: KillFeedItem[];
   respawnOverlay: number;
+  isAiming: boolean;
+  aimBlend: number;
+  scopeType: 'none' | 'reddot' | 'scope';
+  matchRewardCoins: number;
+  matchRewardGems: number;
+  matchRewardXp: number;
+  matchRewardTrophies: number;
 }
 
 export interface HeroSkinDef {

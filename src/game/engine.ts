@@ -263,6 +263,17 @@ export class FragEngine {
   private markerEmitTimer = 0;
   private hitstopTimer = 0;
   private cameraShake = 0;
+  // ADS / Zoom & Mobile Virtual Control state
+  private isAiming = false;
+  private aimBlend = 0;
+  private mobileMoveX = 0;
+  private mobileMoveY = 0;
+  private mobileFire = false;
+  private mobileJump = false;
+  private lastRewardCoins = 0;
+  private lastRewardGems = 0;
+  private lastRewardXp = 0;
+  private lastRewardTrophies = 0;
 
   // Shared geometries
   private particleGeo = new THREE.BoxGeometry(0.26, 0.26, 0.26);
@@ -662,6 +673,42 @@ export class FragEngine {
     if (h && h.alive) this.activateAbility(h, true);
   }
 
+  public setMobileMove(x: number, y: number): void {
+    this.mobileMoveX = THREE.MathUtils.clamp(x, -1, 1);
+    this.mobileMoveY = THREE.MathUtils.clamp(y, -1, 1);
+  }
+
+  public addLookDelta(dx: number, dy: number): void {
+    if (this.phase !== 'playing') return;
+    const h = this.heroes[this.controlledIdx];
+    if (!h) return;
+    const sensBase = this.cameraMode === 'first' ? 0.0044 : 0.0052;
+    const sens = sensBase * (1 - this.aimBlend * 0.54);
+    h.yaw -= dx * sens;
+    h.pitch = THREE.MathUtils.clamp(h.pitch - dy * sens, -0.58, 0.54);
+  }
+
+  public setMobileFire(down: boolean): void {
+    this.mobileFire = down;
+    if (down) gameAudio.unlock();
+  }
+
+  public setAiming(down: boolean): void {
+    this.isAiming = down;
+  }
+
+  public triggerJump(): void {
+    this.mobileJump = true;
+    window.setTimeout(() => {
+      this.mobileJump = false;
+    }, 130);
+  }
+
+  public triggerReload(): void {
+    const h = this.heroes[this.controlledIdx];
+    if (h && h.alive) this.startReload(h);
+  }
+
   public requestPointerLockSafe(): void {
     try {
       const el = this.renderer.domElement;
@@ -736,6 +783,7 @@ export class FragEngine {
       else if (code === 'KeyM') this.toggleMute();
       else if (code === 'KeyP' || code === 'Escape') this.togglePause();
       else if (code === 'KeyB' || code === 'KeyX') this.returnToTitle();
+      else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyZ') this.isAiming = true;
     } else if (this.phase === 'paused') {
       if (code === 'KeyP' || code === 'Escape' || code === 'Enter') this.togglePause();
       else if (code === 'KeyB' || code === 'KeyX') this.returnToTitle();
@@ -754,6 +802,9 @@ export class FragEngine {
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyZ') {
+      this.isAiming = false;
+    }
   };
 
   private onMouseDown = (e: MouseEvent) => {
@@ -768,7 +819,7 @@ export class FragEngine {
         this.lastPointerY = e.clientY;
       }
     } else if (e.button === 2) {
-      this.triggerAbility();
+      this.isAiming = true;
     }
   };
 
@@ -776,6 +827,8 @@ export class FragEngine {
     if (e.button === 0) {
       this.mouseDown = false;
       this.draggingLook = false;
+    } else if (e.button === 2) {
+      this.isAiming = false;
     }
   };
 
@@ -784,7 +837,8 @@ export class FragEngine {
     const h = this.heroes[this.controlledIdx];
     if (!h) return;
 
-    const sens = this.cameraMode === 'first' ? 0.0022 : 0.0026;
+    const baseSens = this.cameraMode === 'first' ? 0.0022 : 0.0026;
+    const sens = baseSens * (1 - this.aimBlend * 0.54);
     if (this.pointerLocked) {
       h.yaw -= e.movementX * sens;
       h.pitch = THREE.MathUtils.clamp(h.pitch - e.movementY * sens, -0.58, 0.52);
@@ -1105,18 +1159,19 @@ export class FragEngine {
     let wantsJump = false;
 
     if (isPlayer) {
-      let fwd = 0;
-      let strafe = 0;
+      let fwd = -this.mobileMoveY;
+      let strafe = this.mobileMoveX;
       if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) fwd += 1;
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) fwd -= 1;
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) strafe -= 1;
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) strafe += 1;
-      wantsJump = this.keys.has('Space');
+      wantsJump = this.keys.has('Space') || this.mobileJump;
 
       _vDir.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw));
       _vRight.set(Math.cos(h.yaw), 0, -Math.sin(h.yaw));
       _vA.set(0, 0, 0).addScaledVector(_vDir, fwd).addScaledVector(_vRight, strafe);
-      if (_vA.lengthSq() > 0.001) _vA.normalize().multiplyScalar(moveSpeed);
+      if (_vA.lengthSq() > 1) _vA.normalize();
+      _vA.multiplyScalar(moveSpeed * (this.isAiming ? 0.72 : 1.0));
 
       const accel = h.onGround ? 15 : 6.5;
       h.vel.x = THREE.MathUtils.damp(h.vel.x, _vA.x, accel, dt);
@@ -1125,11 +1180,11 @@ export class FragEngine {
       // Subtle camera roll banking on strafe
       this.cameraRoll = THREE.MathUtils.damp(this.cameraRoll, -strafe * 0.025, 10, dt);
 
-      // Dynamic cutout lean tilt
-      h.rig.spritePivot.rotation.z = THREE.MathUtils.damp(h.rig.spritePivot.rotation.z, -strafe * 0.09, 10, dt);
+      // Dynamic lean tilt
+      h.rig.spritePivot.rotation.z = THREE.MathUtils.damp(h.rig.spritePivot.rotation.z, -strafe * 0.07, 10, dt);
 
       this.targetLocked = this.checkReticleOnEnemy(h);
-      wantsFire = this.mouseDown || this.keys.has('KeyJ') || (this.autoFire && this.targetLocked);
+      wantsFire = this.mouseDown || this.mobileFire || this.keys.has('KeyJ') || (this.autoFire && this.targetLocked);
     } else {
       const aiRes = this.computeAi(h, dt, moveSpeed);
       wantsFire = aiRes.wantsFire;
@@ -1885,13 +1940,20 @@ export class FragEngine {
     gameAudio.playVictory(result === 'victory');
 
     const playerElims = this.heroes.filter((h) => h.team === 'blue').reduce((acc, h) => acc + h.kills, 0);
-    const coinReward = result === 'victory' ? 160 : 50;
-    const trophyDelta = this.mode === 'practice' ? 0 : result === 'victory' ? 30 : -10;
+    const enemyBunkersDown = this.structures.filter((s) => s.team === 'red' && s.kind === 'bunker' && !s.alive).length;
+    const coinReward = (result === 'victory' ? 180 : 60) + playerElims * 12 + enemyBunkersDown * 30;
+    const gemReward = result === 'victory' ? 8 + enemyBunkersDown * 2 : 1;
+    const xpReward = (result === 'victory' ? 220 : 95) + playerElims * 24 + enemyBunkersDown * 40;
+    const trophyDelta = this.mode === 'practice' ? 0 : result === 'victory' ? 32 : -10;
+    this.lastRewardCoins = coinReward;
+    this.lastRewardGems = gemReward;
+    this.lastRewardXp = xpReward;
+    this.lastRewardTrophies = trophyDelta;
     this.profile = {
       ...this.profile,
       trophies: Math.max(0, this.profile.trophies + trophyDelta),
       coins: this.profile.coins + coinReward,
-      gems: this.profile.gems + (result === 'victory' ? 5 : 0),
+      gems: this.profile.gems + gemReward,
       bestScore: Math.max(this.profile.bestScore, this.blueScore),
       wins: this.profile.wins + (result === 'victory' ? 1 : 0),
       matches: this.profile.matches + 1,
@@ -2170,17 +2232,28 @@ export class FragEngine {
     const sinP = Math.sin(this.pitchSmoothed);
     const cosP = Math.cos(this.pitchSmoothed);
 
+    this.aimBlend = THREE.MathUtils.damp(this.aimBlend, this.isAiming ? 1 : 0, 12, dt);
+
     const shakeX = (Math.random() - 0.5) * this.cameraShake * 0.36;
     const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.36;
 
-    if (this.cameraMode === 'first') {
-      _camPos.set(h.pos.x + shakeX, h.pos.y + 1.82 + shakeY, h.pos.z);
+    const adsFov =
+      h.heroId === 'longshot'
+        ? 22
+        : h.heroId === 'vlad'
+        ? 34
+        : h.heroId === 'dan'
+        ? 46
+        : 50;
+
+    if (this.cameraMode === 'first' || (this.aimBlend > 0.72 && (h.heroId === 'longshot' || h.heroId === 'vlad'))) {
+      _camPos.set(h.pos.x + shakeX, h.pos.y + 1.84 + shakeY, h.pos.z);
       _camTarget.set(_camPos.x - sinY * cosP * 20, _camPos.y + sinP * 20, _camPos.z - cosY * cosP * 20);
       this.camera.position.copy(_camPos);
       this.camera.lookAt(_camTarget);
     } else {
-      const dist = 5.9;
-      const rightOff = 1.15;
+      const dist = THREE.MathUtils.lerp(5.9, 3.6, this.aimBlend);
+      const rightOff = THREE.MathUtils.lerp(1.15, 0.85, this.aimBlend);
       const rightX = cosY;
       const rightZ = -sinY;
 
@@ -2191,7 +2264,7 @@ export class FragEngine {
       );
       _camPos.set(
         h.pos.x + rightX * rightOff + sinY * cosP * dist + shakeX,
-        Math.max(0.95, h.pos.y + 2.65 - sinP * dist * 0.72 + shakeY),
+        Math.max(0.95, h.pos.y + THREE.MathUtils.lerp(2.65, 2.15, this.aimBlend) - sinP * dist * 0.72 + shakeY),
         h.pos.z + rightZ * rightOff + cosY * cosP * dist
       );
       _camPos.x = THREE.MathUtils.clamp(_camPos.x, -ARENA_HALF_W + 0.8, ARENA_HALF_W - 0.8);
@@ -2203,9 +2276,10 @@ export class FragEngine {
 
     this.camera.rotateZ(this.cameraRoll);
 
-    const targetFov = h.dashTimer > 0 ? 75 : h.floatTimer > 0 ? 69 : h.overchargeTimer > 0 ? 67 : this.cameraMode === 'first' ? 68 : 62;
+    const baseFov = h.dashTimer > 0 ? 75 : h.floatTimer > 0 ? 69 : h.overchargeTimer > 0 ? 67 : this.cameraMode === 'first' ? 68 : 62;
+    const targetFov = THREE.MathUtils.lerp(baseFov, adsFov, this.aimBlend);
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 10, dt);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 12, dt);
       this.camera.updateProjectionMatrix();
     }
   }
@@ -2243,8 +2317,19 @@ export class FragEngine {
   }
 
   private isOnRampApproach(x: number, z: number, ob: (typeof ARENA_OBSTACLES)[number]): boolean {
-    if (ob.id !== 'mid-bridge') return false;
-    return Math.abs(x) < 3.9 && Math.abs(z) <= 6.2;
+    if (!ob.walkableTop) return false;
+    for (const r of ARENA_RAMPS) {
+      if (r.targetPlatformId !== ob.id) continue;
+      if (Math.abs(x - r.x) <= r.width * 0.55 && Math.abs(z - r.z) <= r.length * 0.65) {
+        return true;
+      }
+      // Also allow smooth transition right at the seam where ramp meets platform
+      const seamZ = r.dirZ === -1 ? r.z - r.length / 2 : r.z + r.length / 2;
+      if (Math.abs(x - r.x) <= r.width * 0.55 && Math.abs(z - seamZ) <= 1.2) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
@@ -2397,6 +2482,13 @@ export class FragEngine {
       muted: gameAudio.muted,
       targetLocked: this.targetLocked,
       respawnOverlay: soonestRespawn,
+      isAiming: this.isAiming,
+      aimBlend: this.aimBlend,
+      scopeType: active.heroId === 'longshot' ? 'scope' : active.heroId === 'vlad' ? 'scope' : active.heroId === 'dan' ? 'reddot' : 'none',
+      matchRewardCoins: this.lastRewardCoins,
+      matchRewardGems: this.lastRewardGems,
+      matchRewardXp: this.lastRewardXp,
+      matchRewardTrophies: this.lastRewardTrophies,
       squad: blueSquad.map((h, i) => {
         const hs = HERO_SPECS[h.heroId];
         return {
