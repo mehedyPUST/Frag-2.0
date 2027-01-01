@@ -36,7 +36,54 @@ class GameAudio {
     const now = this.ctx.currentTime;
     const g = isPlayer ? 1.0 : 0.16;
 
-    if (hero === 'ranger') {
+    if (hero === 'longshot') {
+      this.playNoiseBurst(0.12, 2300, 0.16 * g);
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(1420, now);
+      osc.frequency.exponentialRampToValueAtTime(180, now + 0.22);
+      gain.gain.setValueAtTime(0.15 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    } else if (hero === 'drcrow') {
+      this.playNoiseBurst(0.1, 880, 0.12 * g);
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(640 + Math.random() * 80, now);
+      osc.frequency.exponentialRampToValueAtTime(150, now + 0.15);
+      gain.gain.setValueAtTime(0.13 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    } else if (hero === 'andrometa') {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1180 + Math.random() * 90, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.08);
+      gain.gain.setValueAtTime(0.09 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    } else if (hero === 'ronin') {
+      this.playNoiseBurst(0.09, 2800, 0.18 * g);
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.13);
+      gain.gain.setValueAtTime(0.16 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } else if (hero === 'ranger') {
       this.playNoiseBurst(0.045, 1600, 0.08 * g);
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();

@@ -1,6 +1,16 @@
 export type Team = 'blue' | 'red';
 
-export type HeroClassId = 'ranger' | 'titan' | 'vex' | 'luna' | 'bolt' | 'drake';
+export type HeroClassId =
+  | 'longshot'
+  | 'drcrow'
+  | 'andrometa'
+  | 'ronin'
+  | 'ranger'
+  | 'titan'
+  | 'vex'
+  | 'luna'
+  | 'bolt'
+  | 'drake';
 
 export type GalleryHeroId = HeroClassId;
 
@@ -58,6 +68,150 @@ export interface HeroSpec {
 }
 
 export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
+  longshot: {
+    id: 'longshot',
+    name: 'LONGSHOT',
+    title: 'Skyline Rail Sniper',
+    role: 'Sniper',
+    bio: 'Bold blue-and-gold futuristic sharpshooter with cyan visor optics and a long-range rail sniper rifle.',
+    rarity: 'legendary',
+    hasGun: true,
+    weaponName: 'Apex Rail Sniper',
+    abilityName: 'Piercing Lock',
+    abilityDesc: 'Fires a high-velocity cyan rail bolt straight through enemy armor.',
+    ultimateName: 'Deadeye Barrage',
+    ultimateDesc: 'Unleashes a precision triple-beam rail volley across the arena.',
+    recoil: 0.036,
+    maxHp: 370,
+    speed: 10.9,
+    fireRate: 1.55,
+    damage: 68,
+    pellets: 1,
+    spread: 0.002,
+    range: 128,
+    magSize: 6,
+    reloadTime: 1.4,
+    abilityCooldown: 5.8,
+    projectileSpeed: 0,
+    splashRadius: 0,
+    accentHex: '#38bdf8',
+    accentNum: 0x38bdf8,
+    cardGradFrom: '#2563eb',
+    cardGradTo: '#0c4a6e',
+    keyHint: '1',
+    assets: {
+      portrait: '/assets/aistudio/image_53b8daca.png',
+      art: '/assets/aistudio/image_53b8daca.png',
+    },
+  },
+  drcrow: {
+    id: 'drcrow',
+    name: 'DR. CROW',
+    title: 'Venom Combat Scientist',
+    role: 'Specialist',
+    bio: 'Mysterious masked alchemist in a violet-lined trench coat wielding toxic potion vapor and a sidearm launcher.',
+    rarity: 'epic',
+    hasGun: true,
+    weaponName: 'Plague Vaporizer',
+    abilityName: 'Toxic Flask',
+    abilityDesc: 'Shatters a volatile purple vial that blasts and knocks back nearby foes.',
+    ultimateName: 'Violet Miasma',
+    ultimateDesc: 'Triggers a massive violet alchemy nova damaging enemies and restoring HP.',
+    recoil: 0.016,
+    maxHp: 420,
+    speed: 10.8,
+    fireRate: 3.6,
+    damage: 34,
+    pellets: 1,
+    spread: 0.018,
+    range: 74,
+    magSize: 18,
+    reloadTime: 1.3,
+    abilityCooldown: 6.2,
+    projectileSpeed: 42,
+    splashRadius: 3.2,
+    accentHex: '#c084fc',
+    accentNum: 0xc084fc,
+    cardGradFrom: '#7e22ce',
+    cardGradTo: '#1e1b4b',
+    keyHint: '2',
+    assets: {
+      portrait: '/assets/aistudio/image_53b8daca.png',
+      art: '/assets/aistudio/image_53b8daca.png',
+    },
+  },
+  andrometa: {
+    id: 'andrometa',
+    name: 'ANDROMETA',
+    title: 'Starlight Cyber Warrior',
+    role: 'Assault',
+    bio: 'Agile pearl-and-pink sci-fi fighter powered by a glowing cyan core and rapid plasma blaster.',
+    rarity: 'rare',
+    hasGun: true,
+    weaponName: 'Nova Plasma Pistol',
+    abilityName: 'Phase Surge',
+    abilityDesc: 'Dashes forward in a sleek cyan-pink surge while recovering health.',
+    ultimateName: 'Supernova Drive',
+    ultimateDesc: 'Overcharges fire rate, speed, and armor with a radiant starlight burst.',
+    recoil: 0.011,
+    maxHp: 405,
+    speed: 11.8,
+    fireRate: 6.2,
+    damage: 25,
+    pellets: 1,
+    spread: 0.014,
+    range: 76,
+    magSize: 26,
+    reloadTime: 1.15,
+    abilityCooldown: 5.0,
+    projectileSpeed: 0,
+    splashRadius: 0,
+    accentHex: '#f43f8e',
+    accentNum: 0xf43f8e,
+    cardGradFrom: '#ec4899',
+    cardGradTo: '#0f172a',
+    keyHint: '3',
+    assets: {
+      portrait: '/assets/aistudio/image_53b8daca.png',
+      art: '/assets/aistudio/image_53b8daca.png',
+    },
+  },
+  ronin: {
+    id: 'ronin',
+    name: 'RONIN',
+    title: 'Cyber Blade Warrior',
+    role: 'Tank',
+    bio: 'Armored samurai sentinel wearing a woven kasa hat and gold oni mask, armed with a razor steel katana.',
+    rarity: 'legendary',
+    hasGun: true,
+    weaponName: 'Crimson Katana',
+    abilityName: 'Blade Gale',
+    abilityDesc: 'Cleaves forward with a fierce crimson shockwave launching enemies back.',
+    ultimateName: 'Dragon Tempest',
+    ultimateDesc: 'Gains heavy samurai armor, heals HP, and unleashes a massive crimson slash wave.',
+    recoil: 0.02,
+    maxHp: 640,
+    speed: 11.5,
+    fireRate: 2.8,
+    damage: 46,
+    pellets: 1,
+    spread: 0.024,
+    range: 42,
+    magSize: 12,
+    reloadTime: 1.0,
+    abilityCooldown: 5.5,
+    projectileSpeed: 48,
+    splashRadius: 3.8,
+    accentHex: '#ef4444',
+    accentNum: 0xef4444,
+    cardGradFrom: '#dc2626',
+    cardGradTo: '#450a0a',
+    keyHint: '4',
+    assets: {
+      portrait: '/assets/aistudio/image_53b8daca.png',
+      art: '/assets/aistudio/image_53b8daca.png',
+    },
+  },
   ranger: {
     id: 'ranger',
     name: 'RANGER',
@@ -278,7 +432,18 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
 
 export const NON_GUN_GALLERY: HeroSpec[] = [];
 
-export const HERO_ORDER: HeroClassId[] = ['ranger', 'titan', 'vex', 'luna', 'bolt', 'drake'];
+export const HERO_ORDER: HeroClassId[] = [
+  'longshot',
+  'drcrow',
+  'andrometa',
+  'ronin',
+  'ranger',
+  'titan',
+  'vex',
+  'luna',
+  'bolt',
+  'drake',
+];
 
 export const ARENA_HALF_W = 30;
 export const ARENA_HALF_L = 48;
@@ -537,6 +702,22 @@ export interface HeroSkinDef {
 }
 
 export const HERO_SKINS: Record<HeroClassId, HeroSkinDef[]> = {
+  longshot: [
+    { id: 'default', name: 'Cobalt Gold', rarity: 'legendary', cssFilter: 'none', auraHex: '#38bdf8', unlockType: 'free' },
+    { id: 'arctic_aim', name: 'Arctic Scope', rarity: 'epic', cssFilter: 'hue-rotate(180deg) saturate(1.2)', auraHex: '#e2e8f0', unlockType: 'coins', cost: 240 },
+  ],
+  drcrow: [
+    { id: 'default', name: 'Plague Violet', rarity: 'epic', cssFilter: 'none', auraHex: '#c084fc', unlockType: 'free' },
+    { id: 'toxin_green', name: 'Blight Chemist', rarity: 'epic', cssFilter: 'hue-rotate(-140deg) saturate(1.3)', auraHex: '#4ade80', unlockType: 'coins', cost: 240 },
+  ],
+  andrometa: [
+    { id: 'default', name: 'Starlight Pink', rarity: 'rare', cssFilter: 'none', auraHex: '#f43f8e', unlockType: 'free' },
+    { id: 'nova_cyan', name: 'Cyber Cyan', rarity: 'epic', cssFilter: 'hue-rotate(140deg) saturate(1.25)', auraHex: '#22d3ee', unlockType: 'coins', cost: 220 },
+  ],
+  ronin: [
+    { id: 'default', name: 'Crimson Gold', rarity: 'legendary', cssFilter: 'none', auraHex: '#ef4444', unlockType: 'free' },
+    { id: 'jade_blade', name: 'Jade Shogun', rarity: 'legendary', cssFilter: 'hue-rotate(120deg) saturate(1.25)', auraHex: '#10b981', unlockType: 'gems', cost: 30 },
+  ],
   ranger: [
     { id: 'default', name: 'Tactical Yellow', rarity: 'common', cssFilter: 'none', auraHex: '#facc15', unlockType: 'free' },
     { id: 'cyber_volt', name: 'Neon Striker', rarity: 'rare', cssFilter: 'hue-rotate(155deg) saturate(1.35)', auraHex: '#38bdf8', unlockType: 'code', codeName: 'FREESKIN' },
@@ -625,8 +806,23 @@ export function defaultProfile(): PlayerProfile {
     matches: 0,
     totalElims: 0,
     dailyClaimedDate: '',
-    cardLevels: { ranger: 1, titan: 1, vex: 1, luna: 1, bolt: 1, drake: 1 },
+    cardLevels: {
+      longshot: 1,
+      drcrow: 1,
+      andrometa: 1,
+      ronin: 1,
+      ranger: 1,
+      titan: 1,
+      vex: 1,
+      luna: 1,
+      bolt: 1,
+      drake: 1,
+    },
     unlockedSkins: {
+      longshot: ['default'],
+      drcrow: ['default'],
+      andrometa: ['default'],
+      ronin: ['default'],
       ranger: ['default'],
       titan: ['default'],
       vex: ['default'],
@@ -635,6 +831,10 @@ export function defaultProfile(): PlayerProfile {
       drake: ['default'],
     },
     equippedSkins: {
+      longshot: 'default',
+      drcrow: 'default',
+      andrometa: 'default',
+      ronin: 'default',
       ranger: 'default',
       titan: 'default',
       vex: 'default',
@@ -671,6 +871,10 @@ export function loadProfile(): PlayerProfile {
       totalElims: typeof p.totalElims === 'number' ? p.totalElims : 0,
       dailyClaimedDate: typeof p.dailyClaimedDate === 'string' ? p.dailyClaimedDate : '',
       cardLevels: {
+        longshot: p.cardLevels?.longshot ?? 1,
+        drcrow: p.cardLevels?.drcrow ?? 1,
+        andrometa: p.cardLevels?.andrometa ?? 1,
+        ronin: p.cardLevels?.ronin ?? 1,
         ranger: p.cardLevels?.ranger ?? 1,
         titan: p.cardLevels?.titan ?? 1,
         vex: p.cardLevels?.vex ?? 1,
@@ -679,6 +883,10 @@ export function loadProfile(): PlayerProfile {
         drake: p.cardLevels?.drake ?? 1,
       },
       unlockedSkins: {
+        longshot: Array.isArray(p.unlockedSkins?.longshot) ? Array.from(new Set(['default', ...p.unlockedSkins!.longshot])) : ['default'],
+        drcrow: Array.isArray(p.unlockedSkins?.drcrow) ? Array.from(new Set(['default', ...p.unlockedSkins!.drcrow])) : ['default'],
+        andrometa: Array.isArray(p.unlockedSkins?.andrometa) ? Array.from(new Set(['default', ...p.unlockedSkins!.andrometa])) : ['default'],
+        ronin: Array.isArray(p.unlockedSkins?.ronin) ? Array.from(new Set(['default', ...p.unlockedSkins!.ronin])) : ['default'],
         ranger: Array.isArray(p.unlockedSkins?.ranger) ? Array.from(new Set(['default', ...p.unlockedSkins!.ranger])) : ['default'],
         titan: Array.isArray(p.unlockedSkins?.titan) ? Array.from(new Set(['default', ...p.unlockedSkins!.titan])) : ['default'],
         vex: Array.isArray(p.unlockedSkins?.vex) ? Array.from(new Set(['default', ...p.unlockedSkins!.vex])) : ['default'],
@@ -687,6 +895,10 @@ export function loadProfile(): PlayerProfile {
         drake: Array.isArray(p.unlockedSkins?.drake) ? Array.from(new Set(['default', ...p.unlockedSkins!.drake])) : ['default'],
       },
       equippedSkins: {
+        longshot: typeof p.equippedSkins?.longshot === 'string' ? p.equippedSkins.longshot : 'default',
+        drcrow: typeof p.equippedSkins?.drcrow === 'string' ? p.equippedSkins.drcrow : 'default',
+        andrometa: typeof p.equippedSkins?.andrometa === 'string' ? p.equippedSkins.andrometa : 'default',
+        ronin: typeof p.equippedSkins?.ronin === 'string' ? p.equippedSkins.ronin : 'default',
         ranger: typeof p.equippedSkins?.ranger === 'string' ? p.equippedSkins.ranger : 'default',
         titan: typeof p.equippedSkins?.titan === 'string' ? p.equippedSkins.titan : 'default',
         vex: typeof p.equippedSkins?.vex === 'string' ? p.equippedSkins.vex : 'default',

@@ -212,7 +212,7 @@ export function getCardsNeededForLevel(level: number): number {
 export function defaultLobbyState(): LobbyState {
   const now = Date.now();
   return {
-    battleDeck: ['ranger', 'titan', 'vex', 'luna'],
+    battleDeck: ['longshot', 'drcrow', 'andrometa', 'ronin'],
     chestSlots: [
       {
         slotIndex: 0,
@@ -232,6 +232,10 @@ export function defaultLobbyState(): LobbyState {
       null,
     ],
     heroCards: {
+      longshot: 5,
+      drcrow: 5,
+      andrometa: 6,
+      ronin: 4,
       ranger: 6,
       titan: 4,
       vex: 3,
@@ -288,6 +292,10 @@ export function loadLobbyState(): LobbyState {
       battleDeck: deck,
       chestSlots,
       heroCards: {
+        longshot: parsed.heroCards?.longshot ?? def.heroCards.longshot,
+        drcrow: parsed.heroCards?.drcrow ?? def.heroCards.drcrow,
+        andrometa: parsed.heroCards?.andrometa ?? def.heroCards.andrometa,
+        ronin: parsed.heroCards?.ronin ?? def.heroCards.ronin,
         ranger: parsed.heroCards?.ranger ?? def.heroCards.ranger,
         titan: parsed.heroCards?.titan ?? def.heroCards.titan,
         vex: parsed.heroCards?.vex ?? def.heroCards.vex,

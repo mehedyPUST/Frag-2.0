@@ -11,7 +11,17 @@ export type HeroRoleClass =
 /**
  * Single source of truth for the official 6-hero FRAGGO roster.
  */
-export type FraggoHeroId = 'ranger' | 'titan' | 'vex' | 'luna' | 'bolt' | 'drake';
+export type FraggoHeroId =
+  | 'longshot'
+  | 'drcrow'
+  | 'andrometa'
+  | 'ronin'
+  | 'ranger'
+  | 'titan'
+  | 'vex'
+  | 'luna'
+  | 'bolt'
+  | 'drake';
 
 export interface FraggoHeroSpec {
   id: FraggoHeroId;
@@ -44,6 +54,7 @@ export interface FraggoHeroSpec {
   cardGradTo: string;
   portraitUrl: string;
   artUrl: string;
+  portraitCrop?: { x: string; y: string; size: string };
   hasGun: boolean;
   defaultUnlocked: boolean;
   unlockCoins?: number;
@@ -53,6 +64,154 @@ export interface FraggoHeroSpec {
 }
 
 export const FRAGGO_HEROES: FraggoHeroSpec[] = [
+  {
+    id: 'longshot',
+    name: 'LONGSHOT',
+    tagline: 'Skyline Rail Sniper',
+    heroClass: 'Sniper',
+    rarity: 'legendary',
+    personality: 'Bold blue-and-gold futuristic sharpshooter with silver hair, cyan visor optics, and a long-range rail sniper rifle.',
+    weaponName: 'Apex Rail Sniper',
+    weaponType: 'Precision Rail Rifle',
+    abilityName: 'Piercing Lock',
+    abilityDesc: 'Fires a high-velocity cyan rail bolt straight through enemy armor.',
+    abilityIcon: 'crosshair',
+    ultimateName: 'Deadeye Barrage',
+    ultimateDesc: 'Unleashes a precision triple-beam rail volley across the arena.',
+    hp: 370,
+    damage: 68,
+    speed: 10.9,
+    fireRate: 1.55,
+    range: 128,
+    primaryHex: '#136bf0',
+    secondaryHex: '#0f172a',
+    accentHex: '#facc15',
+    emissiveHex: '#38bdf8',
+    primaryNum: 0x136bf0,
+    secondaryNum: 0x0f172a,
+    accentNum: 0xfacc15,
+    emissiveNum: 0x38bdf8,
+    cardGradFrom: '#2563eb',
+    cardGradTo: '#0c4a6e',
+    portraitUrl: '/assets/aistudio/image_53b8daca.png',
+    artUrl: '/assets/aistudio/image_53b8daca.png',
+    portraitCrop: { x: '17%', y: '18%', size: '780%' },
+    hasGun: true,
+    defaultUnlocked: true,
+    engineClass: 'longshot',
+    heightScale: 1.04,
+  },
+  {
+    id: 'drcrow',
+    name: 'DR. CROW',
+    tagline: 'Venom Combat Scientist',
+    heroClass: 'Specialist',
+    rarity: 'epic',
+    personality: 'Dark plague-masked scientist in a violet-lined trench coat wielding bubbling purple venom and a sleek sidearm.',
+    weaponName: 'Plague Vaporizer',
+    weaponType: 'Alchemical Blaster',
+    abilityName: 'Toxic Flask',
+    abilityDesc: 'Shatters a volatile purple vial that blasts and knocks back nearby foes.',
+    abilityIcon: 'zap',
+    ultimateName: 'Violet Miasma',
+    ultimateDesc: 'Triggers a massive violet alchemy nova damaging enemies and restoring HP.',
+    hp: 420,
+    damage: 34,
+    speed: 10.8,
+    fireRate: 3.6,
+    range: 74,
+    primaryHex: '#1f192d',
+    secondaryHex: '#9333ea',
+    accentHex: '#c084fc',
+    emissiveHex: '#e879f9',
+    primaryNum: 0x1f192d,
+    secondaryNum: 0x9333ea,
+    accentNum: 0xc084fc,
+    emissiveNum: 0xe879f9,
+    cardGradFrom: '#7e22ce',
+    cardGradTo: '#1e1b4b',
+    portraitUrl: '/assets/aistudio/image_53b8daca.png',
+    artUrl: '/assets/aistudio/image_53b8daca.png',
+    portraitCrop: { x: '41%', y: '19%', size: '760%' },
+    hasGun: true,
+    defaultUnlocked: true,
+    engineClass: 'drcrow',
+    heightScale: 1.05,
+  },
+  {
+    id: 'andrometa',
+    name: 'ANDROMETA',
+    tagline: 'Starlight Cyber Warrior',
+    heroClass: 'Assault',
+    rarity: 'rare',
+    personality: 'Sleek pearl-and-pink sci-fi fighter with asymmetrical silver hair, cyan visor, and a glowing plasma pistol.',
+    weaponName: 'Nova Plasma Pistol',
+    weaponType: 'Rapid Energy Sidearm',
+    abilityName: 'Phase Surge',
+    abilityDesc: 'Dashes forward in a sleek cyan-pink surge while recovering health.',
+    abilityIcon: 'flame',
+    ultimateName: 'Supernova Drive',
+    ultimateDesc: 'Overcharges fire rate, speed, and armor with a radiant starlight burst.',
+    hp: 405,
+    damage: 25,
+    speed: 11.8,
+    fireRate: 6.2,
+    range: 76,
+    primaryHex: '#f8fafc',
+    secondaryHex: '#1a1a28',
+    accentHex: '#f43f8e',
+    emissiveHex: '#38bdf8',
+    primaryNum: 0xf8fafc,
+    secondaryNum: 0x1a1a28,
+    accentNum: 0xf43f8e,
+    emissiveNum: 0x38bdf8,
+    cardGradFrom: '#ec4899',
+    cardGradTo: '#0f172a',
+    portraitUrl: '/assets/aistudio/image_53b8daca.png',
+    artUrl: '/assets/aistudio/image_53b8daca.png',
+    portraitCrop: { x: '65%', y: '23%', size: '820%' },
+    hasGun: true,
+    defaultUnlocked: true,
+    engineClass: 'andrometa',
+    heightScale: 1.01,
+  },
+  {
+    id: 'ronin',
+    name: 'RONIN',
+    tagline: 'Cyber Blade Warrior',
+    heroClass: 'Tank',
+    rarity: 'legendary',
+    personality: 'Armored samurai warrior in a woven bamboo kasa hat and golden oni mask wielding a razor steel katana.',
+    weaponName: 'Crimson Katana',
+    weaponType: 'Shockwave Blade',
+    abilityName: 'Blade Gale',
+    abilityDesc: 'Cleaves forward with a fierce crimson shockwave launching enemies back.',
+    abilityIcon: 'shield',
+    ultimateName: 'Dragon Tempest',
+    ultimateDesc: 'Gains heavy samurai armor, heals HP, and unleashes a massive crimson slash wave.',
+    hp: 640,
+    damage: 46,
+    speed: 11.5,
+    fireRate: 2.8,
+    range: 42,
+    primaryHex: '#dc2626',
+    secondaryHex: '#16171d',
+    accentHex: '#eab308',
+    emissiveHex: '#ef4444',
+    primaryNum: 0xdc2626,
+    secondaryNum: 0x16171d,
+    accentNum: 0xeab308,
+    emissiveNum: 0xef4444,
+    cardGradFrom: '#dc2626',
+    cardGradTo: '#450a0a',
+    portraitUrl: '/assets/aistudio/image_53b8daca.png',
+    artUrl: '/assets/aistudio/image_53b8daca.png',
+    portraitCrop: { x: '87.5%', y: '20%', size: '780%' },
+    hasGun: true,
+    defaultUnlocked: true,
+    engineClass: 'ronin',
+    heightScale: 1.04,
+  },
   {
     id: 'ranger',
     name: 'RANGER',
@@ -300,6 +459,10 @@ export function defaultFraggoProgress(): FraggoProgress {
   return {
     unlockedHeroIds: FRAGGO_HEROES.filter((h) => h.defaultUnlocked).map((h) => h.id),
     heroLevels: {
+      longshot: 1,
+      drcrow: 1,
+      andrometa: 1,
+      ronin: 1,
       ranger: 1,
       titan: 1,
       vex: 1,
@@ -307,7 +470,7 @@ export function defaultFraggoProgress(): FraggoProgress {
       bolt: 1,
       drake: 1,
     },
-    selectedHeroId: 'ranger',
+    selectedHeroId: 'longshot',
     claimedMissions: [],
   };
 }
@@ -334,6 +497,10 @@ export function loadFraggoProgress(): FraggoProgress {
     return {
       unlockedHeroIds: unlocked,
       heroLevels: {
+        longshot: parsed.heroLevels?.longshot ?? 1,
+        drcrow: parsed.heroLevels?.drcrow ?? 1,
+        andrometa: parsed.heroLevels?.andrometa ?? 1,
+        ronin: parsed.heroLevels?.ronin ?? 1,
         ranger: parsed.heroLevels?.ranger ?? 1,
         titan: parsed.heroLevels?.titan ?? 1,
         vex: parsed.heroLevels?.vex ?? 1,
@@ -363,6 +530,14 @@ export function getHeroById(id: FraggoHeroId): FraggoHeroSpec {
 
 export function mapEngineHeroToFraggo(heroId: string): FraggoHeroId {
   switch (heroId) {
+    case 'longshot':
+      return 'longshot';
+    case 'drcrow':
+      return 'drcrow';
+    case 'andrometa':
+      return 'andrometa';
+    case 'ronin':
+      return 'ronin';
     case 'ranger':
       return 'ranger';
     case 'titan':
@@ -376,6 +551,6 @@ export function mapEngineHeroToFraggo(heroId: string): FraggoHeroId {
     case 'drake':
       return 'drake';
     default:
-      return 'ranger';
+      return 'longshot';
   }
 }

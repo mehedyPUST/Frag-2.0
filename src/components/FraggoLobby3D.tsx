@@ -240,6 +240,7 @@ interface StageMember {
 function getFormationOrder(selectedId: FraggoHeroId): FraggoHeroId[] {
   const others = FRAGGO_HEROES.map((h) => h.id).filter((id) => id !== selectedId);
   // Put selected hero strictly at index 2 (front-center prominent pedestal!)
+  // Because Longshot, Dr. Crow, Andrometa, and Ronin lead FRAGGO_HEROES, all 4 stand side by side on stage!
   return [others[0], others[1], selectedId, others[2], others[3]];
 }
 

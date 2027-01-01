@@ -22,12 +22,26 @@ export function HeroEmblem({ hero, size = 'md' }: HeroEmblemProps) {
         background: `linear-gradient(145deg, ${hero.cardGradFrom} 0%, ${hero.cardGradTo} 100%)`,
       }}
     >
-      <img
-        src={hero.portraitUrl}
-        alt={hero.name}
-        className="w-full h-full object-cover object-top select-none pointer-events-none"
-        draggable={false}
-      />
+      {hero.portraitCrop ? (
+        <div
+          role="img"
+          aria-label={hero.name}
+          className="w-full h-full select-none pointer-events-none"
+          style={{
+            backgroundImage: `url(${hero.portraitUrl})`,
+            backgroundSize: hero.portraitCrop.size,
+            backgroundPosition: `${hero.portraitCrop.x} ${hero.portraitCrop.y}`,
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+      ) : (
+        <img
+          src={hero.portraitUrl}
+          alt={hero.name}
+          className="w-full h-full object-cover object-top select-none pointer-events-none"
+          draggable={false}
+        />
+      )}
     </div>
   );
 }

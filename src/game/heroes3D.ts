@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getHeroById, type FraggoHeroId } from './roster';
 import { createOperatorTextures, type OperatorTextureLibrary } from './operatorTextures';
+import { buildFragFourHero3D, isFragFourHero } from './fragFour3D';
 
 export type HeroAnimState =
   | 'idle'
@@ -806,6 +807,9 @@ function addReconBackpack(torso: THREE.Group, mats: HeroMats, scale = 1.0, inclu
 
 // ==================== MAIN BUILDER: ALL 6 AAA FRAGGO HEROES ====================
 export function buildFraggoHero3D(heroId: FraggoHeroId, team: 'blue' | 'red' = 'blue'): SculptedHeroRig {
+  if (isFragFourHero(heroId)) {
+    return buildFragFourHero3D(heroId, team);
+  }
   const spec = getHeroById(heroId);
   const tex = getSharedTextures();
 
@@ -1565,8 +1569,29 @@ export function animateFraggoHero3D(
   for (const lid of rig.eyelids) lid.scale.y = blink;
 
   if (rig.orbiters) {
-    rig.orbiters.rotation.y = t * 1.15;
-    rig.orbiters.position.y = 1.54 + Math.sin(t * 2.8) * 0.1;
+    if (rig.heroId === 'drcrow') {
+      // Dr. Crow bubbling purple potion vapor drift above vial
+      rig.orbiters.rotation.y = t * 1.4;
+      rig.orbiters.position.y = 0.24 + Math.sin(t * 3.2) * 0.025;
+      rig.orbiters.children.forEach((child, idx) => {
+        const cyc = (t * 0.8 + idx * 0.25) % 1;
+        child.position.y = cyc * 0.28;
+        child.position.x = Math.sin(t * 2.4 + idx * 1.8) * 0.045;
+        child.scale.setScalar(0.14 + cyc * 0.14);
+        const sm = (child as THREE.Sprite).material;
+        if (sm) sm.opacity = (1 - cyc) * 0.78;
+      });
+    } else {
+      rig.orbiters.rotation.y = t * 1.15;
+      rig.orbiters.position.y = 1.54 + Math.sin(t * 2.8) * 0.1;
+    }
+  }
+
+  // Subtle ribbon flutter on Ronin's headband
+  if (rig.heroId === 'ronin' && rig.accents.length > 0) {
+    const ribbon = rig.accents[0];
+    ribbon.rotation.z = Math.sin(t * 3.4) * 0.07;
+    ribbon.rotation.y = Math.cos(t * 2.6) * 0.09;
   }
 
   if (rig.wingsL && rig.wingsR) {
@@ -1682,8 +1707,41 @@ export function animateFraggoHero3D(
   } else {
     torsoRotY = Math.sin(ph * 0.7) * 0.08;
     headRotY = -torsoRotY * 0.6;
-    rArmX = -0.62 + breath * 0.03;
-    lArmX = -0.16 - breath * 0.02;
+    if (rig.heroId === 'drcrow') {
+      // Hold glowing purple potion vial forward cleanly like the reference sheet
+      lArmX = -0.85 + breath * 0.03;
+      lArmZ = -0.22;
+      lForeX = -0.88;
+      rArmX = -0.22 + breath * 0.02;
+      rForeX = -0.28;
+    } else if (rig.heroId === 'andrometa') {
+      // Confident sci-fi pistol raised pose + hand on hip
+      rArmX = -1.42 + breath * 0.03;
+      rArmZ = 0.24;
+      rForeX = -0.58;
+      lArmX = -0.18;
+      lArmZ = -0.42;
+      lForeX = -1.05;
+    } else if (rig.heroId === 'ronin') {
+      // Cool samurai katana low-guard diagonal pose
+      rArmX = -0.45 + breath * 0.02;
+      rArmZ = 0.22;
+      rForeX = -0.68;
+      lArmX = -0.35;
+      lArmZ = -0.26;
+      lForeX = -0.45;
+    } else if (rig.heroId === 'longshot') {
+      // Iconic two-handed across-chest sniper showcase stance
+      rArmX = -0.78 + breath * 0.02;
+      rArmZ = 0.12;
+      rForeX = -0.46;
+      lArmX = -0.68;
+      lArmZ = 0.36;
+      lForeX = -0.72;
+    } else {
+      rArmX = -0.62 + breath * 0.03;
+      lArmX = -0.16 - breath * 0.02;
+    }
     lLegX = -0.04;
     rLegX = 0.04;
   }

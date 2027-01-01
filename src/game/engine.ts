@@ -1755,7 +1755,54 @@ export class FragEngine {
 
     const dmgBoost = this.getDmgBoost(h);
 
-    if (h.heroId === 'ranger') {
+    if (h.heroId === 'longshot') {
+      // Piercing Lock: cyan rail bolt slices straight through enemies
+      this.fireShot(h, Math.round(112 * dmgBoost), 0.0, 136, 0x38bdf8, true, isPlayer, true);
+      if (isPlayer) {
+        this.cameraShake = 0.42;
+        this.shotKick = 1.0;
+      }
+    } else if (h.heroId === 'drcrow') {
+      // Toxic Flask: volatile purple alchemy blast & knockback
+      this.spawnBurst(h.pos.x, h.pos.y + 1.0, h.pos.z, 0xd946ef, 26, 13);
+      this.spawnRing(h.pos.x, h.pos.y + 0.22, h.pos.z, 0xa855f7, 10.5, 0.56);
+      for (const enemy of this.heroes) {
+        if (enemy.team === h.team || !enemy.alive) continue;
+        if (enemy.pos.distanceTo(h.pos) < 11.5) {
+          this.damageHero(enemy, Math.round(68 * dmgBoost), h, true, isPlayer);
+          _vB.subVectors(enemy.pos, h.pos).setY(0).normalize();
+          enemy.vel.addScaledVector(_vB, 14);
+          enemy.vel.y = 5.5;
+        }
+      }
+      if (isPlayer) this.cameraShake = 0.34;
+    } else if (h.heroId === 'andrometa') {
+      // Phase Surge: swift forward dash + heal
+      h.dashDir.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw)).normalize();
+      h.dashTimer = 0.26;
+      h.hp = Math.min(h.maxHp, h.hp + 105);
+      h.squash = 1.24;
+      this.spawnBurst(h.pos.x, h.pos.y + 1.0, h.pos.z, 0xf43f8e, 18, 10);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0x38bdf8, 4.0, 0.42);
+      if (isPlayer) this.cameraShake = 0.24;
+    } else if (h.heroId === 'ronin') {
+      // Blade Gale: armored katana slash wave knocking back enemies
+      h.armorTimer = Math.max(h.armorTimer, 3.0);
+      h.dashDir.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw)).normalize();
+      h.dashTimer = 0.2;
+      this.spawnBurst(h.pos.x, h.pos.y + 0.9, h.pos.z, 0xef4444, 24, 14);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xeab308, 9.2, 0.52);
+      for (const enemy of this.heroes) {
+        if (enemy.team === h.team || !enemy.alive) continue;
+        if (enemy.pos.distanceTo(h.pos) < 10.5) {
+          this.damageHero(enemy, Math.round(84 * dmgBoost), h, true, isPlayer);
+          _vB.subVectors(enemy.pos, h.pos).setY(0).normalize();
+          enemy.vel.addScaledVector(_vB, 18);
+          enemy.vel.y = 7.5;
+        }
+      }
+      if (isPlayer) this.cameraShake = 0.44;
+    } else if (h.heroId === 'ranger') {
       // Flame Dash: forward fiery burst + heal 35 HP!
       h.dashDir.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw)).normalize();
       h.dashTimer = 0.28;
@@ -1840,7 +1887,47 @@ export class FragEngine {
     const dmgBoost = this.getDmgBoost(h);
     this.cameraShake = Math.max(this.cameraShake, 0.48);
 
-    if (h.heroId === 'ranger') {
+    if (h.heroId === 'longshot') {
+      for (const ang of [-0.09, 0, 0.09]) {
+        const origYaw = h.yaw;
+        h.yaw += ang;
+        this.fireShot(h, Math.round(126 * dmgBoost), 0.0, 140, 0x38bdf8, true, true, true);
+        h.yaw = origYaw;
+      }
+      this.recoilPitch += 0.065;
+      this.shotKick = 1.0;
+    } else if (h.heroId === 'drcrow') {
+      h.hp = Math.min(h.maxHp, h.hp + 140);
+      this.spawnRing(h.pos.x, h.pos.y + 0.22, h.pos.z, 0xd946ef, 15.0, 0.72);
+      this.spawnBurst(h.pos.x, h.pos.y + 1.3, h.pos.z, 0xa855f7, 32, 15);
+      for (const e of this.heroes) {
+        if (e.team !== h.team && e.alive && e.pos.distanceTo(h.pos) < 15.0) {
+          this.damageHero(e, Math.round(98 * dmgBoost), h, true, true);
+          _vB.subVectors(e.pos, h.pos).setY(0).normalize();
+          e.vel.addScaledVector(_vB, 16);
+          e.vel.y = 7.2;
+        }
+      }
+    } else if (h.heroId === 'andrometa') {
+      h.overchargeTimer = 5.4;
+      h.hp = Math.min(h.maxHp, h.hp + 160);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xf43f8e, 8.5, 0.56);
+      this.spawnBurst(h.pos.x, h.pos.y + 1.2, h.pos.z, 0x38bdf8, 28, 13);
+    } else if (h.heroId === 'ronin') {
+      h.armorTimer = 5.4;
+      h.hp = Math.min(h.maxHp, h.hp + 185);
+      this.spawnBurst(h.pos.x, h.pos.y + 0.5, h.pos.z, 0xef4444, 34, 16);
+      this.spawnRing(h.pos.x, h.pos.y + 0.22, h.pos.z, 0xeab308, 13.5, 0.64);
+      for (const e of this.heroes) {
+        if (e.team !== h.team && e.alive && e.pos.distanceTo(h.pos) < 14.0) {
+          this.damageHero(e, Math.round(128 * dmgBoost), h, true, true);
+          _vB.subVectors(e.pos, h.pos).setY(0).normalize();
+          e.vel.addScaledVector(_vB, 22);
+          e.vel.y = 9.5;
+        }
+      }
+      gameAudio.playExplosion(true);
+    } else if (h.heroId === 'ranger') {
       h.overchargeTimer = 5.2;
       h.hp = Math.min(h.maxHp, h.hp + 150);
       this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xf97316, 7.2, 0.55);
@@ -2134,6 +2221,12 @@ export class FragEngine {
     const projColor =
       h.team === 'red'
         ? 0xfb7185
+        : h.heroId === 'drcrow'
+        ? 0xd946ef
+        : h.heroId === 'ronin'
+        ? 0xef4444
+        : h.heroId === 'andrometa'
+        ? 0xf43f8e
         : h.heroId === 'luna'
         ? 0x22d3ee
         : h.heroId === 'drake'
@@ -2954,13 +3047,13 @@ export class FragEngine {
     const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.36;
 
     const adsFov =
-      h.heroId === 'vex'
+      h.heroId === 'vex' || h.heroId === 'longshot'
         ? 22
-        : h.heroId === 'ranger' || h.heroId === 'bolt'
+        : h.heroId === 'ranger' || h.heroId === 'bolt' || h.heroId === 'andrometa'
         ? 44
         : 50;
 
-    if (this.cameraMode === 'first' || (this.aimBlend > 0.72 && h.heroId === 'vex')) {
+    if (this.cameraMode === 'first' || (this.aimBlend > 0.72 && (h.heroId === 'vex' || h.heroId === 'longshot'))) {
       _camPos.set(h.pos.x + shakeX, h.pos.y + 1.84 + shakeY, h.pos.z);
       _camTarget.set(_camPos.x - sinY * cosP * 20, _camPos.y + sinP * 20, _camPos.z - cosY * cosP * 20);
       this.camera.position.copy(_camPos);
@@ -3222,7 +3315,12 @@ export class FragEngine {
       respawnOverlay: soonestRespawn,
       isAiming: this.isAiming,
       aimBlend: this.aimBlend,
-      scopeType: active.heroId === 'vex' ? 'scope' : active.heroId === 'ranger' || active.heroId === 'bolt' ? 'reddot' : 'none',
+      scopeType:
+        active.heroId === 'vex' || active.heroId === 'longshot'
+          ? 'scope'
+          : active.heroId === 'ranger' || active.heroId === 'bolt' || active.heroId === 'andrometa'
+          ? 'reddot'
+          : 'none',
       hitIndicatorAngle: this.hitIndicatorAngle,
       hitIndicatorAlpha: this.hitIndicatorAlpha,
       bannerText: this.bannerText,
