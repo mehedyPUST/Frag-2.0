@@ -5,8 +5,6 @@ import {
   ARENA_JUMP_PADS,
   ARENA_OBSTACLES,
   ARENA_RAMPS,
-  HERO_ORDER,
-  HERO_SPECS,
   type HeroClassId,
   type Team,
 } from './types';
@@ -23,24 +21,22 @@ import {
   createTurfBumpTexture,
 } from './textures';
 
-export interface HeroCutoutTextures {
-  front: THREE.Texture;
-  back: THREE.Texture;
-  side: THREE.Texture;
-}
+import {
+  buildFraggoHero3D,
+  setHeroHitFlash,
+  type SculptedHeroRig,
+} from './heroes3D';
+import { mapEngineHeroToFraggo } from './roster';
 
 export interface HeroRig {
   root: THREE.Group;
   spritePivot: THREE.Group;
-  billboard: THREE.Mesh;
-  billboardMat: THREE.MeshBasicMaterial;
-  textures: HeroCutoutTextures;
+  sculpted: SculptedHeroRig;
   muzzleOffset: THREE.Vector3;
   selectRing: THREE.Mesh;
   teamRing: THREE.Mesh;
   overchargeAura: THREE.Mesh;
   shadowMesh: THREE.Mesh;
-  currentView: 'front' | 'back' | 'sideL' | 'sideR';
   baseHeight: number;
 }
 
@@ -64,30 +60,9 @@ export interface SharedAssets {
   seaTex: THREE.CanvasTexture;
   concreteTex: THREE.CanvasTexture;
   ledRibbonTex: THREE.CanvasTexture;
-  heroTextures: Record<HeroClassId, HeroCutoutTextures>;
-}
-
-function loadCutoutTex(url: string, loader: THREE.TextureLoader, maxAniso: number): THREE.Texture {
-  const tex = loader.load(url);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.max(1, maxAniso);
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  return tex;
 }
 
 export function createSharedAssets(anisotropy: number): SharedAssets {
-  const loader = new THREE.TextureLoader();
-  const heroTextures = {} as Record<HeroClassId, HeroCutoutTextures>;
-  for (const id of HERO_ORDER) {
-    const spec = HERO_SPECS[id];
-    heroTextures[id] = {
-      front: loadCutoutTex(spec.assets.front!, loader, anisotropy),
-      back: loadCutoutTex(spec.assets.back!, loader, anisotropy),
-      side: loadCutoutTex(spec.assets.side!, loader, anisotropy),
-    };
-  }
   return {
     contactShadowTex: createContactShadowTexture(anisotropy),
     shieldBlueTex: createEnergyShieldTexture('#38bdf8', anisotropy),
@@ -95,14 +70,12 @@ export function createSharedAssets(anisotropy: number): SharedAssets {
     seaTex: createSeaTexture(anisotropy),
     concreteTex: createConcretePanelTexture(anisotropy),
     ledRibbonTex: createLedRibbonTexture(anisotropy),
-    heroTextures,
   };
 }
 
 /**
- * REAL IMAGE CUTOUT CHARACTER RIG (ZERO geometric/boxy shape models!).
- * Swaps smoothly between FRONT, BACK, SIDE, and mirrored SIDE transparent cutouts
- * extracted directly from the user's attached character sheets.
+ * REAL SCULPTED PBR 3D CHARACTER RIG (ZERO flat 2D cutouts or billboards!).
+ * Built with contoured armor, expressive faces, articulated limbs, and real weapons.
  */
 export function buildHeroModel(
   heroId: HeroClassId,
@@ -111,34 +84,31 @@ export function buildHeroModel(
 ): HeroRig {
   const isBlue = team === 'blue';
   const teamBright = isBlue ? 0x38bdf8 : 0xfb7185;
-  const textures = assets.heroTextures[heroId];
-
-  const baseHeight =
-    heroId === 'vlad' ? 3.2 : heroId === 'longshot' ? 2.8 : heroId === 'slimer' ? 2.65 : 2.6;
+  const fraggoId = mapEngineHeroToFraggo(heroId);
 
   const root = new THREE.Group();
 
   // Soft grounded contact shadow decal
-  const shadowGeo = new THREE.PlaneGeometry(2.35, 2.35);
+  const shadowGeo = new THREE.PlaneGeometry(2.3, 2.3);
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowMat = new THREE.MeshBasicMaterial({
     map: assets.contactShadowTex,
     transparent: true,
     depthWrite: false,
-    opacity: 0.65,
+    opacity: 0.68,
   });
   const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
   shadowMesh.position.y = 0.03;
   root.add(shadowMesh);
 
   // Team identity floor halo ring
-  const teamRingGeo = new THREE.RingGeometry(0.9, 1.15, 36);
+  const teamRingGeo = new THREE.RingGeometry(0.92, 1.16, 36);
   teamRingGeo.rotateX(-Math.PI / 2);
   const teamRingMat = new THREE.MeshBasicMaterial({
     color: teamBright,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.92,
     depthWrite: false,
   });
   const teamRing = new THREE.Mesh(teamRingGeo, teamRingMat);
@@ -146,13 +116,13 @@ export function buildHeroModel(
   root.add(teamRing);
 
   // Controlled active hero golden halo ring
-  const selectRingGeo = new THREE.RingGeometry(1.2, 1.44, 36);
+  const selectRingGeo = new THREE.RingGeometry(1.22, 1.46, 36);
   selectRingGeo.rotateX(-Math.PI / 2);
   const selectRingMat = new THREE.MeshBasicMaterial({
     color: 0xfacc15,
     side: THREE.DoubleSide,
     transparent: true,
-    opacity: 0.95,
+    opacity: 0.96,
     depthWrite: false,
   });
   const selectRing = new THREE.Mesh(selectRingGeo, selectRingMat);
@@ -161,7 +131,7 @@ export function buildHeroModel(
   root.add(selectRing);
 
   // Overcharge energy ring
-  const auraGeo = new THREE.RingGeometry(1.48, 1.7, 36);
+  const auraGeo = new THREE.RingGeometry(1.5, 1.72, 36);
   auraGeo.rotateX(-Math.PI / 2);
   const auraMat = new THREE.MeshBasicMaterial({
     color: 0xf97316,
@@ -175,97 +145,43 @@ export function buildHeroModel(
   overchargeAura.visible = false;
   root.add(overchargeAura);
 
-  // Pivot anchored at y = 0 so squash/stretch, walk bob & tilt stay planted
+  // Pivot anchored at y = 0 holding the real sculpted 3D hero facing -Z (FragEngine forward)
   const spritePivot = new THREE.Group();
   root.add(spritePivot);
 
-  const planeGeo = new THREE.PlaneGeometry(1, 1);
-  planeGeo.translate(0, 0.5, 0);
+  const sculpted = buildFraggoHero3D(fraggoId, team);
+  // Rotate PI so hero's +Z weapon aim matches FragEngine's -Z forward axis
+  sculpted.root.rotation.y = Math.PI;
+  // Slightly scale up for bold hero shooter arena readability
+  sculpted.root.scale.multiplyScalar(1.16);
+  spritePivot.add(sculpted.root);
 
-  const billboardMat = new THREE.MeshBasicMaterial({
-    map: textures.front,
-    transparent: true,
-    alphaTest: 0.14,
-    side: THREE.DoubleSide,
-  });
-
-  const billboard = new THREE.Mesh(planeGeo, billboardMat);
-  billboard.scale.set(baseHeight * 0.72, baseHeight, 1);
-  spritePivot.add(billboard);
-
-  const muzzleOffset = new THREE.Vector3(0.45, heroId === 'vlad' ? 1.55 : 1.38, -0.95);
+  const muzzleOffset = new THREE.Vector3(0.45, heroId === 'vlad' ? 1.65 : 1.5, -1.25);
 
   return {
     root,
     spritePivot,
-    billboard,
-    billboardMat,
-    textures,
+    sculpted,
     muzzleOffset,
     selectRing,
     teamRing,
     overchargeAura,
     shadowMesh,
-    currentView: 'front',
-    baseHeight,
+    baseHeight: sculpted.baseHeight * 1.16,
   };
 }
 
-/** Smoothly swap character cutout angle (front / back / side / mirrored side) relative to camera */
 export function updateHeroBillboard(
   rig: HeroRig,
-  heroPos: THREE.Vector3,
-  heroYaw: number,
-  cameraPos: THREE.Vector3
+  _heroPos: THREE.Vector3,
+  _heroYaw: number,
+  _cameraPos: THREE.Vector3
 ): void {
-  const dx = cameraPos.x - heroPos.x;
-  const dz = cameraPos.z - heroPos.z;
-
-  const camAngle = Math.atan2(dx, dz);
-  rig.spritePivot.rotation.y = camAngle - heroYaw;
-
-  const fwdX = -Math.sin(heroYaw);
-  const fwdZ = -Math.cos(heroYaw);
-  const rightX = Math.cos(heroYaw);
-  const rightZ = -Math.sin(heroYaw);
-
-  const len = Math.max(0.001, Math.hypot(dx, dz));
-  const vx = dx / len;
-  const vz = dz / len;
-
-  const dotFwd = fwdX * vx + fwdZ * vz;
-  const dotRight = rightX * vx + rightZ * vz;
-
-  let nextView: HeroRig['currentView'];
-  let targetTex: THREE.Texture;
-  let flipX = false;
-
-  if (dotFwd > 0.56) {
-    nextView = 'front';
-    targetTex = rig.textures.front;
-  } else if (dotFwd < -0.56) {
-    nextView = 'back';
-    targetTex = rig.textures.back;
-  } else if (dotRight >= 0) {
-    nextView = 'sideR';
-    targetTex = rig.textures.side;
-    flipX = false;
-  } else {
-    nextView = 'sideL';
-    targetTex = rig.textures.side;
-    flipX = true;
-  }
-
-  if (rig.currentView !== nextView) {
-    rig.currentView = nextView;
-    rig.billboardMat.map = targetTex;
-    rig.billboardMat.needsUpdate = true;
-  }
-
-  const img = targetTex.image as { width?: number; height?: number } | undefined;
-  const aspect = img && img.width && img.height ? img.width / img.height : 0.65;
-  rig.billboard.scale.set(rig.baseHeight * aspect * (flipX ? -1 : 1), rig.baseHeight, 1);
+  // Real 3D heroes already face their true yaw — reset pivot rotation cleanly
+  rig.spritePivot.rotation.y = 0;
 }
+
+export { setHeroHitFlash };
 
 /** Multi-part fortified championship bunker with rotating turret & hex shield dome */
 export function buildBunkerModel(team: Team, assets: SharedAssets): StructureRig {

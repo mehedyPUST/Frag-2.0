@@ -33,11 +33,13 @@ import {
   buildHeroModel,
   buildPickupModel,
   createSharedAssets,
+  setHeroHitFlash,
   updateHeroBillboard,
   type HeroRig,
   type SharedAssets,
   type StructureRig,
 } from './models';
+import { animateFraggoHero3D, type HeroAnimState } from './heroes3D';
 import { gameAudio } from './audio';
 
 // Pre-allocated math temps (zero GC in render loop)
@@ -847,21 +849,27 @@ export class FragEngine {
       this.updateCameraEnd();
     }
 
-    // Orient real image-cutout hero rigs (front/back/side/mirrored side) facing camera
+    // Animate real sculpted PBR 3D hero rigs with full combat state machine
     for (const h of this.heroes) {
       if (h.alive && h.rig.root.visible) {
         h.rig.root.rotation.y = h.yaw;
         updateHeroBillboard(h.rig, h.pos, h.yaw, this.camera.position);
         const speed = Math.hypot(h.vel.x, h.vel.z);
-        const phase = this.elapsed * (speed > 0.6 ? 11 : 2.6) + (h.team === 'blue' ? 0 : 1.7);
-        const bob = h.floatTimer > 0
-          ? 0.28 + Math.sin(this.elapsed * 4.5) * 0.1
-          : speed > 0.6
-          ? Math.abs(Math.sin(phase)) * 0.12
-          : Math.sin(phase) * 0.03;
-        const squash = h.fireCooldown > 0.05 ? 0.96 : 1 + Math.sin(phase * 0.9) * 0.015;
-        h.rig.spritePivot.position.y = bob;
-        h.rig.spritePivot.scale.set(1 / Math.sqrt(squash), squash, 1);
+        let animState: HeroAnimState = 'idle';
+        if (this.phase === 'victory' && h.team === 'blue') animState = 'victory';
+        else if (h.hitFlash > 0.04) animState = 'hit';
+        else if (h.floatTimer > 0 || h.dashTimer > 0) animState = 'ability';
+        else if (h.fireCooldown > 0.08) animState = 'shoot';
+        else if (speed > 0.7 && h.onGround) animState = 'run';
+        animateFraggoHero3D(
+          h.rig.sculpted,
+          this.elapsed,
+          animState,
+          Math.min(1.4, speed / 9.5)
+        );
+        h.rig.sculpted.muzzleFlash.visible = h.fireCooldown > Math.max(0.06, HERO_SPECS[h.heroId].fireRate > 0 ? 1 / HERO_SPECS[h.heroId].fireRate - 0.065 : 0.08);
+        h.rig.spritePivot.position.y = h.floatTimer > 0 ? 0.35 + Math.sin(this.elapsed * 4.5) * 0.14 : 0;
+        h.rig.spritePivot.scale.set(1, 1, 1);
       }
     }
 
@@ -1071,13 +1079,9 @@ export class FragEngine {
 
     if (h.hitFlash > 0) {
       h.hitFlash -= dt;
-      h.rig.billboardMat.color.setHex(h.hitFlash > 0 ? 0xff9f9f : 0xffffff);
-    } else if (h.floatTimer > 0) {
-      h.rig.billboardMat.color.setHex(0xfce7f3);
-    } else if (h.overchargeTimer > 0) {
-      h.rig.billboardMat.color.setHex(0xfef08a);
+      setHeroHitFlash(h.rig.sculpted, h.hitFlash > 0);
     } else {
-      h.rig.billboardMat.color.setHex(0xffffff);
+      setHeroHitFlash(h.rig.sculpted, false);
     }
 
     if (h.reloading) {
@@ -1245,21 +1249,11 @@ export class FragEngine {
       this.fireWeapon(h, isPlayer, isMatch);
     }
 
-    // Apply bouncy cutout animation + squash/stretch
+    // Keep real 3D character root planted with smooth squash/stretch
     h.rig.root.position.copy(h.pos);
     h.squash = THREE.MathUtils.damp(h.squash, 1, 14, dt);
-    const horizSpeed = Math.hypot(h.vel.x, h.vel.z);
-    let bobY = 0;
-    if (horizSpeed > 0.6 && h.onGround) {
-      h.walkCycle += dt * horizSpeed * 1.15;
-      bobY = Math.abs(Math.sin(h.walkCycle)) * 0.14;
-    } else if (h.floatTimer > 0) {
-      bobY = Math.sin(this.elapsed * 5) * 0.16;
-    }
-
-    h.rig.spritePivot.position.y = bobY;
-    const invSq = 1 / Math.sqrt(Math.max(0.5, h.squash));
-    h.rig.spritePivot.scale.set(invSq, h.squash, 1);
+    const invSq = 1 / Math.sqrt(Math.max(0.55, h.squash));
+    h.rig.spritePivot.scale.set(invSq, h.squash, invSq);
 
     // Keep ground shadow anchored flush to terrain below even when jumping/floating
     const shScale = THREE.MathUtils.clamp(1 - (h.pos.y - groundY) * 0.08, 0.42, 1.0);
@@ -1496,7 +1490,12 @@ export class FragEngine {
     splashRadius: number
   ): void {
     const spec = HERO_SPECS[h.heroId];
-    const startPos = _vA.set(h.pos.x, h.pos.y + 1.55, h.pos.z);
+    const startPos = _vA;
+    if (h.rig.root.visible) {
+      h.rig.sculpted.muzzleNode.getWorldPosition(startPos);
+    } else {
+      startPos.set(h.pos.x, h.pos.y + 1.55, h.pos.z);
+    }
     const dir = this.computeAimDirection(h, isPlayer, spec.spread).clone();
     if (yawOffset !== 0) {
       dir.applyAxisAngle(THREE.Object3D.DEFAULT_UP, yawOffset);
@@ -1577,11 +1576,16 @@ export class FragEngine {
     isPlayer: boolean,
     isMatch: boolean
   ): void {
-    const muzzleWorld = _vA.set(
-      h.pos.x - Math.sin(h.yaw) * 0.9,
-      h.pos.y + 1.48,
-      h.pos.z - Math.cos(h.yaw) * 0.9
-    );
+    const muzzleWorld = _vA;
+    if (h.rig.root.visible) {
+      h.rig.sculpted.muzzleNode.getWorldPosition(muzzleWorld);
+    } else {
+      muzzleWorld.set(
+        h.pos.x - Math.sin(h.yaw) * 0.9,
+        h.pos.y + 1.48,
+        h.pos.z - Math.cos(h.yaw) * 0.9
+      );
+    }
     const origin = isPlayer ? this.camera.position : muzzleWorld;
     const dir = this.computeAimDirection(h, isPlayer, spread);
 

@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { Lock, Rotate3D } from 'lucide-react';
 import type { HeroSpec } from '../game/types';
+import { getHeroById, mapEngineHeroToFraggo } from '../game/roster';
+import { HeroEmblem } from './HeroEmblem';
 
 interface FragCardProps {
   spec: HeroSpec;
@@ -39,9 +41,6 @@ export function FragCard({
       : size === 'lg'
       ? 'w-[172px] h-[228px]'
       : 'w-[138px] h-[186px]';
-
-  // Use crisp character cutout art for Deck/large cards so silhouette pops in 3D relief
-  const imgSrc = spec.assets.portrait;
 
   const handleMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (size === 'sm') return;
@@ -124,21 +123,19 @@ export function FragCard({
         )}
       </div>
 
-      {/* Hero portrait image filling frame with subtle depth pop */}
+      {/* Stylized hero class emblem matching the 3D hero silhouette */}
       <div className="relative flex-1 flex items-center justify-center overflow-hidden px-1">
-        <img
-          src={imgSrc}
-          alt={spec.name}
-          className={`w-full h-full object-cover object-top rounded-md border border-slate-950/40 ${
-            !spec.hasGun ? 'grayscale-[0.45] opacity-85' : ''
+        <div
+          className={`flex items-center justify-center transition-transform duration-150 ${
+            !spec.hasGun ? 'grayscale-[0.5] opacity-80' : ''
           }`}
           style={{
-            transform: tilt.active ? 'skewX(4deg) scale(1.05)' : 'skewX(4deg)',
+            transform: tilt.active ? 'skewX(4deg) scale(1.08)' : 'skewX(4deg)',
             filter: skinFilter === 'none' ? undefined : skinFilter,
-            transition: 'transform 180ms ease-out',
           }}
-          draggable={false}
-        />
+        >
+          <HeroEmblem hero={getHeroById(mapEngineHeroToFraggo(spec.id))} size={size === 'sm' ? 'sm' : size === 'lg' ? 'lg' : 'md'} />
+        </div>
         {!spec.hasGun && (
           <div
             className="absolute inset-0 flex items-center justify-center bg-slate-950/45 rounded-md"
