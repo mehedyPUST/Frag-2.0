@@ -112,11 +112,17 @@ fun FragButton(
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val pressOffset by animateDpAsState(
+        targetValue = if (pressed && enabled) 3.dp else 0.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "btn_offset",
+    )
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.94f else 1f,
+        targetValue = if (pressed && enabled) 0.98f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "btn_scale",
     )
+    val btnShape = remember { ChamferedShape(cutTopRight = 8.dp, cutBottomLeft = 8.dp) }
 
     Box(
         modifier = modifier
@@ -130,12 +136,7 @@ fun FragButton(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(height)
-                .shadow(if (pressed) 1.dp else 5.dp, RoundedCornerShape(12.dp), ambientColor = FragOutline, spotColor = FragOutline)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (enabled) gradient else Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF1E293B))))
-                .border(2.5.dp, FragOutline, RoundedCornerShape(12.dp))
-                .shimmerSheen(enabled = shimmer && enabled, alpha = 0.30f)
+                .height(height + 4.dp)
                 .clickable(
                     enabled = enabled,
                     interactionSource = interactionSource,
@@ -144,51 +145,99 @@ fun FragButton(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
                 },
-            contentAlignment = Alignment.Center,
         ) {
-            // Top glossy specular highlight strip
-            if (enabled) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(height * 0.42f)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
-                        .clip(RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent))),
-                )
-            }
-            // Bottom grounding bevel shadow
+            // Extruded 3D hard base lip
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(4.dp)
-                    .background(Color.Black.copy(alpha = 0.24f)),
+                    .height(height)
+                    .shadow(if (pressed) 2.dp else 8.dp, btnShape, ambientColor = FragOutline, spotColor = FragOutline)
+                    .clip(btnShape)
+                    .background(if (enabled) Color(0xFF040914) else Color(0xFF0F172A))
+                    .border(1.5.dp, if (enabled) Color.White.copy(alpha = 0.14f) else Color.Transparent, btnShape),
             )
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Main beveled face that physically travels down on press
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = pressOffset)
+                    .fillMaxWidth()
+                    .height(height)
+                    .clip(btnShape)
+                    .background(if (enabled) gradient else Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF1E293B))))
+                    .border(
+                        width = 1.6.dp,
+                        brush = Brush.verticalGradient(
+                            if (enabled) listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.55f))
+                            else listOf(Color(0xFF64748B).copy(alpha = 0.4f), Color(0xFF1E293B)),
+                        ),
+                        shape = btnShape,
+                    )
+                    .shimmerSheen(enabled = shimmer && enabled, alpha = 0.28f),
+                contentAlignment = Alignment.Center,
             ) {
-                if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (enabled) textColor else Color(0xFF94A3B8),
-                        modifier = Modifier.size(18.dp),
+                // Glossy upper specular band
+                if (enabled) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(height * 0.44f)
+                            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.04f)))),
+                    )
+                    // Crisp inner top edge highlight line
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 10.dp, vertical = 1.5.dp)
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.55f)),
+                    )
+                    // Left esports slash accent
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 4.dp)
+                            .width(3.dp)
+                            .height(height * 0.44f)
+                            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.15f)))),
                     )
                 }
-                Text(
-                    text = text.uppercase(),
-                    fontFamily = DisplayFont,
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = fontSize,
-                    color = if (enabled) textColor else Color(0xFF94A3B8),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                // Lower shade groove
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.Black.copy(alpha = 0.30f)),
                 )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (enabled) textColor else Color(0xFF94A3B8),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        text = text.uppercase(),
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic,
+                        letterSpacing = 0.8.sp,
+                        fontSize = fontSize,
+                        color = if (enabled) textColor else Color(0xFF94A3B8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         if (badge != null) {
@@ -212,26 +261,29 @@ fun PulsingBadge(
     val inf = rememberInfiniteTransition(label = "badge_pulse")
     val pulse by inf.animateFloat(
         initialValue = 0.94f,
-        targetValue = 1.10f,
-        animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        targetValue = 1.09f,
+        animationSpec = infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "pulse_s",
     )
+    val badgeShape = remember { ChamferedShape(cutTopRight = 4.dp, cutBottomLeft = 4.dp) }
     Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = pulse
                 scaleY = pulse
             }
-            .shadow(3.dp, RoundedCornerShape(6.dp))
-            .clip(RoundedCornerShape(6.dp))
+            .shadow(4.dp, badgeShape, ambientColor = color, spotColor = color)
+            .clip(badgeShape)
             .background(color)
-            .border(1.5.dp, FragOutline, RoundedCornerShape(6.dp))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .border(1.2.dp, Color.White.copy(alpha = 0.72f), badgeShape)
+            .padding(horizontal = 6.dp, vertical = 1.5.dp),
     ) {
         Text(
             text = text,
             fontFamily = DisplayFont,
             fontWeight = FontWeight.Black,
+            fontStyle = FontStyle.Italic,
+            letterSpacing = 0.4.sp,
             fontSize = 9.sp,
             color = if (color == FragLime || color == FragAmber) FragOutline else Color.White,
             maxLines = 1,
@@ -253,16 +305,23 @@ fun FragIconPill(
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val pressOffset by animateDpAsState(
+        targetValue = if (pressed) 2.5.dp else 0.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "pill_offset",
+    )
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
+        targetValue = if (pressed) 0.97f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "pill_scale",
     )
+    val pillShape = remember { ChamferedShape(cutTopRight = 7.dp, cutBottomLeft = 7.dp) }
+    val iconWellShape = remember { ChamferedShape(cutTopRight = 5.dp, cutBottomLeft = 5.dp) }
 
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .width(120.dp)
+            .width(124.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -272,57 +331,90 @@ fun FragIconPill(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(39.dp)
-                .shadow(if (pressed) 1.dp else 4.dp, RoundedCornerShape(11.dp), ambientColor = FragOutline, spotColor = FragOutline)
-                .clip(RoundedCornerShape(11.dp))
-                .background(gradient)
-                .border(2.5.dp, FragOutline, RoundedCornerShape(11.dp))
+                .height(42.dp)
                 .clickable(interactionSource = interactionSource, indication = null) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
                 },
-            contentAlignment = Alignment.CenterStart,
         ) {
-            // Glossy top sheen
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(16.dp)
-                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.Transparent))),
-            )
-            // Bottom grounding bevel
+            // Extruded hard base
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.Black.copy(alpha = 0.25f)),
+                    .height(38.dp)
+                    .shadow(if (pressed) 1.dp else 6.dp, pillShape, ambientColor = FragOutline, spotColor = FragOutline)
+                    .clip(pillShape)
+                    .background(Color(0xFF040914)),
             )
-            Row(
-                modifier = Modifier.padding(horizontal = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            // Main metallic face
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = pressOffset)
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(pillShape)
+                    .background(gradient)
+                    .border(
+                        width = 1.5.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.50f)),
+                        ),
+                        shape = pillShape,
+                    ),
+                contentAlignment = Alignment.CenterStart,
             ) {
+                // Glossy top sheen
                 Box(
                     modifier = Modifier
-                        .size(25.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(FragOutline.copy(alpha = 0.42f))
-                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(7.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
-                }
-                Text(
-                    text = label,
-                    fontFamily = DisplayFont,
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 15.sp,
-                    color = Color.White,
-                    maxLines = 1,
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.Transparent))),
                 )
+                // Left glow accent bar
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(3.dp)
+                        .height(20.dp)
+                        .background(iconTint.copy(alpha = 0.90f)),
+                )
+                // Bottom grounding bevel
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.Black.copy(alpha = 0.28f)),
+                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(25.dp)
+                            .clip(iconWellShape)
+                            .background(FragOutline.copy(alpha = 0.55f))
+                            .border(1.dp, Color.White.copy(alpha = 0.30f), iconWellShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
+                    }
+                    Text(
+                        text = label.uppercase(),
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic,
+                        letterSpacing = 0.6.sp,
+                        fontSize = 14.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         if (badge != null) {

@@ -758,104 +758,209 @@ fun FraggoLobbyScreen(
                         }
                     }
 
-                    // BOTTOM-RIGHT: Compact Blue GAME MODES Button + Giant Yellow PLAY Button
+                    // BOTTOM-RIGHT: Pro Chamfered GAME MODES Button + Giant Esports PLAY Button
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
                         val haptic = LocalHapticFeedback.current
-                        // Blue GAME MODES button (matching reference screenshot!)
+                        val modesInteraction = remember { MutableInteractionSource() }
+                        val modesPressed by modesInteraction.collectIsPressedAsState()
+                        val modesOffset by animateDpAsState(
+                            targetValue = if (modesPressed) 3.dp else 0.dp,
+                            animationSpec = spring(stiffness = Spring.StiffnessHigh),
+                            label = "modes_y",
+                        )
+                        val modeShape = remember { ChamferedShape(cutTopRight = 10.dp, cutBottomLeft = 10.dp) }
+
+                        // Pro Chamfered Tactical GAME MODES Button
                         Box(
                             modifier = Modifier
-                                .width(68.dp)
-                                .height(58.dp)
-                                .shadow(5.dp, RoundedCornerShape(14.dp), ambientColor = FragHardShadow)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1E3A8A))))
-                                .border(3.dp, FragOutline, RoundedCornerShape(14.dp))
-                                .testTag("game_modes_button")
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    vm.setShowGameModesModal(true)
-                                },
+                                .width(76.dp)
+                                .height(62.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .height(18.dp)
-                                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent))),
+                                    .height(58.dp)
+                                    .offset(y = 3.5.dp)
+                                    .clip(modeShape)
+                                    .background(Color(0xFF040A18)),
                             )
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(58.dp)
+                                    .offset(y = modesOffset)
+                                    .clip(modeShape)
+                                    .background(Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0369A1), Color(0xFF0B2352))))
+                                    .border(
+                                        width = 1.8.dp,
+                                        brush = Brush.verticalGradient(listOf(Color(0xFFBAE6FD), Color(0xFF0C4A6E))),
+                                        shape = modeShape,
+                                    )
+                                    .testTag("game_modes_button")
+                                    .clickable(interactionSource = modesInteraction, indication = null) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        vm.setShowGameModesModal(true)
+                                    },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Filled.SportsKabaddi, contentDescription = "Game Modes", tint = FragAmber, modifier = Modifier.size(26.dp))
-                                OutlinedFragText(text = "GAME MODES", fontSize = 8.sp, strokeWidthPx = 3f)
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .height(22.dp)
+                                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.Transparent))),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .background(FragCyan.copy(alpha = 0.8f)),
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(Icons.Filled.SportsKabaddi, contentDescription = "Game Modes", tint = FragAmber, modifier = Modifier.size(24.dp))
+                                    Text(
+                                        text = "MODES",
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontStyle = FontStyle.Italic,
+                                        fontSize = 10.sp,
+                                        color = Color.White,
+                                        letterSpacing = 0.9.sp,
+                                    )
+                                }
                             }
                         }
 
-                        // Giant Golden PLAY Button (white text + #4D2A00 stroke matching commit!)
+                        // Giant Pro Esports PLAY Button (Free Fire OB43+ × FRAG chamfered metallic CTA)
                         val playInteraction = remember { MutableInteractionSource() }
                         val playPressed by playInteraction.collectIsPressedAsState()
                         val playBreath by rememberInfiniteTransition(label = "play_breath").animateFloat(
                             initialValue = 1f,
-                            targetValue = 1.04f,
-                            animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                            targetValue = 1.032f,
+                            animationSpec = infiniteRepeatable(tween(980, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                             label = "play_b",
                         )
                         val playScale by animateFloatAsState(
-                            targetValue = if (playPressed) 0.93f else playBreath,
+                            targetValue = if (playPressed) 0.955f else playBreath,
                             animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioMediumBouncy),
                             label = "play_s",
                         )
+                        val playOffset by animateDpAsState(
+                            targetValue = if (playPressed) 4.dp else 0.dp,
+                            animationSpec = spring(stiffness = Spring.StiffnessHigh),
+                            label = "play_y",
+                        )
+                        val playShape = remember { ChamferedShape(cutTopRight = 13.dp, cutBottomLeft = 13.dp) }
+
                         Box(
                             modifier = Modifier
                                 .graphicsLayer {
                                     scaleX = playScale
                                     scaleY = playScale
                                 }
-                                .width(156.dp)
-                                .height(58.dp)
-                                .shadow(10.dp, RoundedCornerShape(16.dp), ambientColor = FragAmberWarm, spotColor = FragHardShadow)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Brush.verticalGradient(listOf(Color(0xFFFEF08A), Color(0xFFFACC15), Color(0xFFF59E0B))))
-                                .border(3.5.dp, FragOutline, RoundedCornerShape(16.dp))
-                                .shimmerSheen(enabled = true, durationMs = 2000, delayMs = 900, alpha = 0.42f)
-                                .testTag("play_button")
-                                .clickable(interactionSource = playInteraction, indication = null) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    vm.startMatch()
-                                },
+                                .width(168.dp)
+                                .height(62.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Top white glossy inner highlight
+                            // Deep hard extruded amber-brown base lip
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .height(20.dp)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-                                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.65f), Color.Transparent))),
+                                    .height(58.dp)
+                                    .offset(y = 4.dp)
+                                    .shadow(12.dp, playShape, ambientColor = FragAmberWarm, spotColor = FragHardShadow)
+                                    .clip(playShape)
+                                    .background(Color(0xFF7C2D00)),
                             )
-                            // #B45309 bottom bevel
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .height(5.dp)
-                                    .background(Color(0xFFB45309)),
-                            )
-                            OutlinedFragText(
-                                text = "PLAY",
-                                fontSize = 36.sp,
-                                color = Color.White,
-                                strokeColor = FragPlayStroke,
-                                strokeWidthPx = 9f,
-                                letterSpacing = 1.6.sp,
-                            )
+                                    .height(58.dp)
+                                    .offset(y = playOffset)
+                                    .clip(playShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                Color(0xFFFFF394),
+                                                Color(0xFFFACC15),
+                                                Color(0xFFF59E0B),
+                                                Color(0xFFEA580C),
+                                            )
+                                        )
+                                    )
+                                    .border(
+                                        width = 2.dp,
+                                        brush = Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFF92400E))),
+                                        shape = playShape,
+                                    )
+                                    .shimmerSheen(enabled = true, durationMs = 2100, delayMs = 700, alpha = 0.45f)
+                                    .testTag("play_button")
+                                    .clickable(interactionSource = playInteraction, indication = null) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        vm.startMatch()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                // Upper metallic specular glaze
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .height(23.dp)
+                                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.56f), Color.Transparent))),
+                                )
+                                // Crisp side energy slashes
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .width(5.dp)
+                                        .fillMaxHeight(0.58f)
+                                        .background(Color.White.copy(alpha = 0.72f)),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .width(5.dp)
+                                        .fillMaxHeight(0.58f)
+                                        .background(Color(0xFFFEF08A).copy(alpha = 0.75f)),
+                                )
+                                // Grounding bottom bevel bar
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(3.5.dp)
+                                        .background(Color(0xFFB45309)),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    OutlinedFragText(
+                                        text = "PLAY",
+                                        fontSize = 33.sp,
+                                        color = Color.White,
+                                        strokeColor = FragPlayStroke,
+                                        strokeWidthPx = 8f,
+                                        letterSpacing = 2.sp,
+                                        fontStyle = FontStyle.Italic,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -872,12 +977,13 @@ fun FraggoLobbyScreen(
                 .padding(top = 56.dp),
         ) {
             state.toast?.let { toast ->
+                val toastShape = remember { ChamferedShape(cutTopRight = 8.dp, cutBottomLeft = 8.dp) }
                 Row(
                     modifier = Modifier
-                        .shadow(8.dp, RoundedCornerShape(12.dp), ambientColor = FragAmber)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(FragOutline)
-                        .border(2.5.dp, FragAmber, RoundedCornerShape(12.dp))
+                        .shadow(8.dp, toastShape, ambientColor = FragAmber)
+                        .clip(toastShape)
+                        .background(Color(0xEE061028))
+                        .border(1.5.dp, FragAmber, toastShape)
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -890,6 +996,7 @@ fun FraggoLobbyScreen(
                         fontStyle = FontStyle.Italic,
                         fontSize = 14.sp,
                         color = FragAmber,
+                        letterSpacing = 0.8.sp,
                     )
                 }
             }
@@ -908,6 +1015,7 @@ private fun CompactCurrencyPill(
     icon: ImageVector,
     onClick: () -> Unit,
 ) {
+    val shape = remember { ChamferedShape(cutTopRight = 6.dp, cutBottomLeft = 6.dp) }
     Row(
         modifier = Modifier
             .heightIn(min = 48.dp)
@@ -916,10 +1024,10 @@ private fun CompactCurrencyPill(
     ) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(FragOutline.copy(alpha = 0.94f))
-                .border(2.dp, FragOutline, RoundedCornerShape(8.dp))
-                .padding(start = 7.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                .clip(shape)
+                .background(Brush.horizontalGradient(listOf(Color(0xEE071329), Color(0xDD10244E))))
+                .border(1.2.dp, iconTint.copy(alpha = 0.58f), shape)
+                .padding(start = 8.dp, end = 5.dp, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -927,11 +1035,12 @@ private fun CompactCurrencyPill(
                 text = amount.toString(),
                 fontFamily = DisplayFont,
                 fontWeight = FontWeight.Black,
+                fontStyle = FontStyle.Italic,
                 fontSize = 13.sp,
                 color = textColor,
                 maxLines = 1,
             )
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(15.dp))
         }
     }
 }
@@ -950,63 +1059,99 @@ private fun RefNavButton(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.93f else 1f,
+        targetValue = if (pressed) 0.95f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "ref_nav_s",
     )
+    val pressOffset by animateDpAsState(
+        targetValue = if (pressed) 2.dp else 0.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "ref_nav_y",
+    )
+    val shape = remember { ChamferedShape(cutTopRight = 9.dp, cutBottomLeft = 9.dp) }
 
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .width(126.dp)
-            .height(35.dp)
+            .width(128.dp)
+            .height(36.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             },
         contentAlignment = Alignment.Center,
     ) {
+        // Extruded dark base lip
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .shadow(3.dp, RoundedCornerShape(10.dp), ambientColor = FragHardShadow)
-                .clip(RoundedCornerShape(10.dp))
+                .offset(y = 2.5.dp)
+                .clip(shape)
+                .background(Color(0xFF040A18)),
+        )
+        // Metallic beveled interactive face
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .offset(y = pressOffset)
+                .clip(shape)
                 .background(gradient)
-                .border(2.5.dp, FragOutline, RoundedCornerShape(10.dp))
+                .border(
+                    width = 1.5.dp,
+                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.65f), FragOutline)),
+                    shape = shape,
+                )
                 .clickable(interactionSource = interactionSource, indication = null) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            // Glossy top bevel
+            // Glossy upper sheen
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(13.dp)
-                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), Color.Transparent))),
+                    .height(14.dp)
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.Transparent))),
+            )
+            // Left accent stripe
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(3.dp)
+                    .fillMaxHeight(0.66f)
+                    .background(Color.White.copy(alpha = 0.62f)),
             )
             // Grounding bottom dark bevel
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.Black.copy(alpha = 0.25f)),
+                    .height(2.5.dp)
+                    .background(Color.Black.copy(alpha = 0.30f)),
             )
             Row(
-                modifier = Modifier.padding(horizontal = 7.dp),
+                modifier = Modifier.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                Box(
+                    modifier = Modifier
+                        .size(23.dp)
+                        .clip(ChamferedShape(cutTopRight = 5.dp, cutBottomLeft = 5.dp))
+                        .background(Color(0x66050D1E))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), ChamferedShape(cutTopRight = 5.dp, cutBottomLeft = 5.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(15.dp))
+                }
                 OutlinedFragText(
                     text = label,
-                    fontSize = 14.sp,
+                    fontSize = 13.5.sp,
                     fontStyle = FontStyle.Italic,
                     strokeWidthPx = 4f,
-                    letterSpacing = 0.6.sp,
+                    letterSpacing = 0.9.sp,
                 )
             }
         }

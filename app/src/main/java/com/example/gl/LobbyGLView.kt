@@ -192,9 +192,9 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
         val camX = sin(t * 0.22f) * (if (inspectorMode) 0.08f else 0.20f)
-        val camY = if (inspectorMode) 1.34f else 1.58f
-        val camZ = if (inspectorMode) 2.95f else 4.45f
-        val lookY = if (inspectorMode) 0.96f else 0.94f
+        val camY = if (inspectorMode) 1.48f else 1.70f
+        val camZ = if (inspectorMode) 3.40f else 4.65f
+        val lookY = if (inspectorMode) 1.12f else 1.08f
         Matrix.setLookAtM(view, 0, camX, camY, camZ, 0f, lookY, 0f, 0f, 1f, 0f)
         matMul(vp, proj, view)
 
@@ -287,7 +287,7 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
             worldY = 0.22f,
             worldZ = 0f,
             yawDeg = leadYaw,
-            scale = if (inspectorMode) 1.04f else 1.14f,
+            scale = if (inspectorMode) 1.00f else 1.06f,
             animTime = t,
             walkAmp = 0.14f,
             recoil = 0f,
@@ -325,7 +325,7 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
                     worldY = 0.16f,
                     worldZ = sz,
                     yawDeg = sYaw + sin(t * 0.6f + idx) * 10f,
-                    scale = 0.92f,
+                    scale = 0.88f,
                     animTime = t + idx * 1.4f,
                     walkAmp = 0.10f,
                     recoil = 0f,

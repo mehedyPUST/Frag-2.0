@@ -36,6 +36,9 @@ data class FraggoUiState(
     val selectedMode: MatchMode = MatchMode.CLASSIC,
     val bootProgress: Int = 0,
     val showBoot: Boolean = true,
+    val isMatchLoading: Boolean = false,
+    val matchLoadProgress: Float = 0f,
+    val pendingMatchConfig: ActiveMatchConfig? = null,
     val activeMatch: ActiveMatchConfig? = null,
     val duelCountdown: Int? = null,
     val lastResult: ArenaMatchResult? = null,
@@ -78,6 +81,7 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var storageLoaded = false
     private var toastJob: Job? = null
     private var countdownJob: Job? = null
+    private var matchLoadJob: Job? = null
     private var lotteryJob: Job? = null
 
     init {
@@ -102,20 +106,27 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(nowMs = System.currentTimeMillis()) }
             }
         }
-        // Fast boot intro animation (waits cleanly for background storage load if needed)
+        // Smooth Free Fire OB43+-style initial boot progression
         viewModelScope.launch {
-            var p = 0
-            while (p < 100) {
-                delay(70L)
-                p = (p + 14).coerceAtMost(100)
-                _state.update { it.copy(bootProgress = p) }
+            val durationMs = 2200L
+            val stepMs = 36L
+            var elapsed = 0L
+            while (elapsed < durationMs) {
+                delay(stepMs)
+                elapsed = (elapsed + stepMs).coerceAtMost(durationMs)
+                val t = elapsed.toFloat() / durationMs.toFloat()
+                // Smooth ease-out curve reaching 100% cleanly
+                val eased = 1f - (1f - t) * (1f - t)
+                val pct = (eased * 100f).toInt().coerceIn(0, 100)
+                _state.update { it.copy(bootProgress = pct) }
             }
             var waitCount = 0
             while (!storageLoaded && waitCount < 40) {
                 delay(25L)
                 waitCount++
             }
-            delay(180L)
+            _state.update { it.copy(bootProgress = 100) }
+            delay(360L)
             _state.update { it.copy(showBoot = false) }
         }
     }
@@ -770,7 +781,7 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
         startMatch(MatchMode.DUEL_1V1, heroIdOverride = heroId, duelRivalHeroId = rival, withCountdown = true)
     }
 
-    // Match lifecycle
+    // Match lifecycle (with exact 4-second pre-match loading screen)
     fun startMatch(
         modeOverride: MatchMode? = null,
         heroIdOverride: String? = null,
@@ -778,6 +789,7 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
         withCountdown: Boolean = false,
     ) {
         val s = _state.value
+        if (s.isMatchLoading) return
         val mode = modeOverride ?: s.selectedMode
         if (mode == MatchMode.DUEL_1V1 && duelRivalHeroId == null) {
             _state.update { it.copy(showDuelModal = true, duelError = "") }
@@ -795,8 +807,9 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 selectedMode = mode,
-                activeMatch = config,
-                phase = GamePhase.PLAYING,
+                pendingMatchConfig = config,
+                isMatchLoading = true,
+                matchLoadProgress = 0f,
                 lastResult = null,
                 showMissions = false,
                 showGiftModal = false,
@@ -809,24 +822,61 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
                 showFriendsModal = false,
                 showPiggyModal = false,
                 showHeroInspector = null,
-                duelCountdown = if (withCountdown) 3 else null,
+                duelCountdown = null,
             )
         }
         audio.playSwitch()
-        if (withCountdown) {
-            countdownJob?.cancel()
-            countdownJob = viewModelScope.launch {
-                for (c in 3 downTo 1) {
-                    _state.update { it.copy(duelCountdown = c) }
-                    audio.playCountdown(false)
-                    delay(850L)
+
+        matchLoadJob?.cancel()
+        matchLoadJob = viewModelScope.launch {
+            val totalMs = 4000L
+            val tickMs = 32L
+            val startMs = System.currentTimeMillis()
+            while (true) {
+                val elapsed = System.currentTimeMillis() - startMs
+                val prog = (elapsed.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                _state.update { it.copy(matchLoadProgress = prog) }
+                if (elapsed >= totalMs) break
+                delay(tickMs)
+            }
+            _state.update {
+                it.copy(
+                    isMatchLoading = false,
+                    matchLoadProgress = 1f,
+                    activeMatch = config,
+                    pendingMatchConfig = null,
+                    phase = GamePhase.PLAYING,
+                    duelCountdown = if (withCountdown) 3 else null,
+                )
+            }
+            audio.playCountdown(go = !withCountdown)
+            if (withCountdown) {
+                countdownJob?.cancel()
+                countdownJob = viewModelScope.launch {
+                    for (c in 3 downTo 1) {
+                        _state.update { it.copy(duelCountdown = c) }
+                        audio.playCountdown(false)
+                        delay(850L)
+                    }
+                    _state.update { it.copy(duelCountdown = 0) }
+                    audio.playCountdown(true)
+                    delay(650L)
+                    _state.update { it.copy(duelCountdown = null) }
                 }
-                _state.update { it.copy(duelCountdown = 0) }
-                audio.playCountdown(true)
-                delay(650L)
-                _state.update { it.copy(duelCountdown = null) }
             }
         }
+    }
+
+    fun cancelMatchLoading() {
+        matchLoadJob?.cancel()
+        _state.update {
+            it.copy(
+                isMatchLoading = false,
+                matchLoadProgress = 0f,
+                pendingMatchConfig = null,
+            )
+        }
+        audio.playUiClick()
     }
 
     fun pauseMatch() {
@@ -842,10 +892,14 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun returnToLobby() {
+        matchLoadJob?.cancel()
         countdownJob?.cancel()
         _state.update {
             it.copy(
                 phase = GamePhase.TITLE,
+                isMatchLoading = false,
+                matchLoadProgress = 0f,
+                pendingMatchConfig = null,
                 activeMatch = null,
                 duelCountdown = null,
                 lastResult = null,

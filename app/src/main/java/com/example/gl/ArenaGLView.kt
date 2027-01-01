@@ -727,7 +727,7 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
                 worldY = u.y,
                 worldZ = u.z,
                 yawDeg = meshYawDeg,
-                scale = 1.28f,
+                scale = 1.14f,
                 animTime = t + (u.id.hashCode() and 0x1F) * 0.25f,
                 walkAmp = u.walkAmp,
                 recoil = u.muzzleFlash,
@@ -740,10 +740,10 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             )
 
             if (u.muzzleFlash > 0.15f) {
-                val mx = u.x + sin(u.yawRad) * 1.48f
-                val mz = u.z - cos(u.yawRad) * 1.48f
+                val mx = u.x + sin(u.yawRad) * 1.42f
+                val mz = u.z - cos(u.yawRad) * 1.42f
                 Matrix.setIdentityM(model, 0)
-                Matrix.translateM(model, 0, mx, u.y + 1.50f, mz)
+                Matrix.translateM(model, 0, mx, u.y + 1.54f, mz)
                 val s = u.muzzleFlash * 0.95f
                 Matrix.scaleM(model, 0, s, s, s)
                 matMul(mvp, vp, model)
