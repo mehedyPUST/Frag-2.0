@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,6 +46,9 @@ import com.example.ui.components.ChestGraphic
 import com.example.ui.components.FragButton
 import com.example.ui.components.abilityVector
 import com.example.ui.theme.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -651,15 +656,35 @@ fun LobbyModalsHost(state: FraggoUiState, vm: FraggoViewModel) {
         }
     }
 
-    // Settings
+    // Settings & Local Save Management
     if (state.showSettings) {
+        var confirmReset by remember { mutableStateOf(false) }
+        val savedLabel = remember(state.lastSavedAtMs, state.nowMs) {
+            if (state.lastSavedAtMs <= 0L) "Not saved yet"
+            else {
+                val ageSec = ((state.nowMs - state.lastSavedAtMs) / 1000L).coerceAtLeast(0L)
+                when {
+                    ageSec < 15L -> "Saved just now"
+                    ageSec < 60L -> "Saved ${ageSec}s ago"
+                    else -> "Saved ${SimpleDateFormat("HH:mm", Locale.US).format(Date(state.lastSavedAtMs))}"
+                }
+            }
+        }
         FragDialogFrame(
-            title = "Settings",
-            subtitle = "Audio, Controls & Camera Preferences",
+            title = "Settings & Save",
+            subtitle = "Audio, Controls, Camera & Local Device Storage",
             borderColor = FragSky,
-            onDismiss = { vm.setShowSettings(false) },
+            onDismiss = {
+                confirmReset = false
+                vm.setShowSettings(false)
+            },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FragButton(
                         text = if (state.lobby.muted) "SFX: MUTED" else "SFX: ON",
@@ -698,6 +723,144 @@ fun LobbyModalsHost(state: FraggoUiState, vm: FraggoViewModel) {
                         onValueChange = { vm.setSensitivity(it) },
                         valueRange = 0.4f..2.0f,
                     )
+                }
+
+                // Local Device Save Storage Card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(FragOutline.copy(alpha = 0.90f))
+                        .border(1.5.dp, FragEmerald.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Storage,
+                            contentDescription = "Local Save Storage",
+                            tint = FragEmerald,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "LOCAL AUTO-SAVE ACTIVE",
+                                fontFamily = DisplayFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.sp,
+                                color = FragEmerald,
+                            )
+                            Text(
+                                text = "$savedLabel · ${state.profile.matches} matches · ${state.profile.heroLevels.values.sum()} hero LV",
+                                fontFamily = BodyFont,
+                                fontSize = 10.sp,
+                                color = Color(0xFFCBD5E1),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(FragEmerald.copy(alpha = 0.18f))
+                                .border(1.dp, FragEmerald, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text("SQLITE + BAK", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 9.sp, color = FragEmerald)
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FragButton(
+                            text = "Save Now",
+                            icon = Icons.Filled.Save,
+                            height = 38.dp,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                            gradient = Brush.verticalGradient(listOf(FragCyan, FragBlueDeep)),
+                            textColor = FragOutline,
+                            onClick = {
+                                confirmReset = false
+                                vm.saveGameNow()
+                            },
+                        )
+                        FragButton(
+                            text = if (confirmReset) "Tap to Confirm" else "Reset Save",
+                            icon = Icons.Filled.DeleteForever,
+                            height = 38.dp,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                            gradient = if (confirmReset) Brush.verticalGradient(listOf(FragAmber, FragCrimson))
+                            else Brush.verticalGradient(listOf(FragCrimson, Color(0xFF7F1D1D))),
+                            textColor = Color.White,
+                            onClick = {
+                                if (confirmReset) {
+                                    confirmReset = false
+                                    vm.resetAllProgress()
+                                } else {
+                                    confirmReset = true
+                                }
+                            },
+                        )
+                    }
+                }
+
+                // Recent Saved Match History
+                if (state.matchHistory.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "RECENT MATCHES (${state.matchHistory.size})",
+                            fontFamily = DisplayFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 13.sp,
+                            color = FragSky,
+                        )
+                        state.matchHistory.take(5).forEach { rec ->
+                            val hero = FraggoData.heroById(rec.heroId)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(FragSlateCard)
+                                    .border(1.dp, (if (rec.victory) FragEmerald else FragRose).copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(hero.portraitRes),
+                                    contentDescription = hero.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${if (rec.victory) "WIN" else "LOSS"} · ${rec.mode.uppercase()}",
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.sp,
+                                        color = if (rec.victory) FragEmerald else FragRose,
+                                    )
+                                    Text(
+                                        text = "${hero.name} · ${rec.blueScore}–${rec.redScore} · ${rec.kills}/${rec.deaths} K/D",
+                                        fontFamily = BodyFont,
+                                        fontSize = 10.sp,
+                                        color = Color(0xFFCBD5E1),
+                                    )
+                                }
+                                val trSign = if (rec.trophiesDelta >= 0) "+" else ""
+                                Text(
+                                    text = "$trSign${rec.trophiesDelta} 🏆",
+                                    fontFamily = DisplayFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.sp,
+                                    color = if (rec.trophiesDelta >= 0) FragAmber else FragRose,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

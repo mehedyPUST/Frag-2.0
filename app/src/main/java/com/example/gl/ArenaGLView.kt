@@ -8,6 +8,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.CameraMode
 import com.example.data.FraggoData
 import com.example.data.Team
@@ -45,7 +48,7 @@ data class GLStructSnap(
 )
 
 data class GLTurretSnap(val x: Float, val z: Float, val team: Team, val colorHex: Long)
-data class GLProjSnap(val x: Float, val z: Float, val colorHex: Long)
+data class GLProjSnap(val x: Float, val y: Float, val z: Float, val colorHex: Long)
 data class GLTracerSnap(val x1: Float, val z1: Float, val x2: Float, val z2: Float, val colorHex: Long, val alpha: Float, val width: Float)
 data class GLWaveSnap(val x: Float, val z: Float, val colorHex: Long, val radius: Float, val alpha: Float)
 data class GLSparkSnap(val x: Float, val y: Float, val z: Float, val colorHex: Long, val size: Float, val alpha: Float)
@@ -67,6 +70,9 @@ data class ArenaGLFrame(
     val playerZ: Float,
     val playerYawRad: Float,
     val playerPitchRad: Float,
+    val cameraRollDeg: Float,
+    val cameraDip: Float,
+    val fovSurge: Float,
     val playerHeroId: String,
     val shotKick: Float,
     val screenShake: Float,
@@ -93,6 +99,9 @@ fun ArenaEngine.captureGLFrame(cameraMode: CameraMode): ArenaGLFrame {
         playerZ = p.z,
         playerYawRad = p.yaw,
         playerPitchRad = cameraPitch,
+        cameraRollDeg = cameraRoll,
+        cameraDip = cameraDip,
+        fovSurge = fovSurge,
         playerHeroId = p.hero.id,
         shotKick = shotKick,
         screenShake = screenShake,
@@ -133,7 +142,7 @@ fun ArenaEngine.captureGLFrame(cameraMode: CameraMode): ArenaGLFrame {
             )
         },
         turrets = turrets.map { GLTurretSnap(it.x, it.z, it.team, it.colorHex and 0xFFFFFFL) },
-        projectiles = projectiles.map { GLProjSnap(it.x, it.z, it.colorHex and 0xFFFFFFL) },
+        projectiles = projectiles.map { GLProjSnap(it.x, it.y, it.z, it.colorHex and 0xFFFFFFL) },
         tracers = tracers.map {
             GLTracerSnap(it.x1, it.z1, it.x2, it.z2, it.colorHex and 0xFFFFFFL, (it.life / it.maxLife).coerceIn(0f, 1f), it.width)
         },
@@ -160,21 +169,25 @@ fun projectWorldMarkers(frame: ArenaGLFrame, aspect: Float): List<WorldHudMarker
     val fov = when {
         frame.isAiming && frame.scopeType == "scope" -> 26f
         frame.isAiming && frame.scopeType == "reddot" -> 42f
-        frame.overcharged -> 67f
-        else -> 60f
+        frame.overcharged -> (66f + frame.fovSurge * 0.5f).coerceIn(54f, 74f)
+        else -> (60f + frame.fovSurge).coerceIn(54f, 70f)
     }
-    Matrix.perspectiveM(proj, 0, fov, aspect, 0.4f, 180f)
+    Matrix.perspectiveM(proj, 0, fov, aspect, 0.4f, 240f)
     val sinY = sin(frame.playerYawRad)
     val cosY = cos(frame.playerYawRad)
-    val camBack = if (isFirst) 0f else 6.6f
+    val camBack = if (isFirst) 0f else 6.4f
     val camX = frame.playerX - sinY * camBack
     val camZ = frame.playerZ + cosY * camBack
-    val camY = (if (isFirst) 2.15f else 3.85f) + frame.playerY * 0.85f
+    val camY = (if (isFirst) 2.15f else 3.72f) + frame.playerY * 0.85f + frame.cameraDip
     val lookDist = 28f
     val lookX = frame.playerX + sinY * lookDist
     val lookZ = frame.playerZ - cosY * lookDist
-    val lookY = camY + sin(frame.playerPitchRad + frame.shotKick * 0.04f) * lookDist - (if (isFirst) 0f else 1.5f)
-    Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f)
+    val lookY = camY + sin(frame.playerPitchRad + frame.shotKick * 0.04f) * lookDist - (if (isFirst) 0f else 1.4f)
+    val rollRad = frame.cameraRollDeg * PI.toFloat() / 180f
+    val upX = sin(rollRad) * cosY
+    val upZ = sin(rollRad) * sinY
+    val upY = cos(rollRad)
+    Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ, upX, upY, upZ)
     Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
 
     val out = ArrayList<WorldHudMarker>(12)
@@ -214,7 +227,11 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
 
     private lateinit var shader: FragGLShader
     private val heroRigs = mutableMapOf<String, HeroGLRig>()
-    private lateinit var arenaWorld: GLMesh
+    private lateinit var skyDome: GLMesh
+    private lateinit var arenaFloor: GLMesh
+    private lateinit var arenaProps: GLMesh
+    private lateinit var citySkyline: GLMesh
+    private lateinit var palmTrees: GLMesh
     private lateinit var blueBunkerMesh: GLMesh
     private lateinit var redBunkerMesh: GLMesh
     private lateinit var blueCoreMesh: GLMesh
@@ -249,85 +266,201 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         shader = FragGLShader()
         heroRigs.clear()
 
-        // Build complete Solaris 3D Arena (floor, lanes, solid obstacles, stadium walls & floodlights)
-        val wb = GLMeshBuilder()
         val hw = FraggoData.ARENA_HALF_W
         val hl = FraggoData.ARENA_HALF_L
-        // Checkerboard tiled arena deck
+
+        // 1. Atmospheric Vice City Sunset Sky Dome
+        val skyB = GLMeshBuilder()
+        skyB.addSkyDome(radius = 185f, stacks = 14, slices = 28)
+        skyDome = skyB.build()
+
+        // 2. High-Detail Wet-Asphalt Coastal Boulevard & Arena Deck
+        val flB = GLMeshBuilder()
+        // Outer sunset coastal boulevard terrace
+        flB.addBox(0f, -0.45f, 0f, hw * 2f + 36f, 0.5f, hl * 2f + 36f, 0x1D2233L)
+        // Main wet asphalt arena surface (subtle slate blue-charcoal vs warm dusk)
         val tileW = 10f
         val tileL = 12f
-        var xi = -3
-        while (xi < 3) {
-            var zi = -4
-            while (zi < 4) {
+        for (xi in -3 until 3) {
+            for (zi in -4 until 4) {
                 val tx = (xi + 0.5f) * tileW
                 val tz = (zi + 0.5f) * tileL
                 val alt = ((xi + zi) and 1) == 0
                 val col = when {
-                    tz > 0f && alt -> 0x102C60L
-                    tz > 0f -> 0x0C224CL
-                    alt -> 0x2D1B3DL
-                    else -> 0x201534L
+                    tz > 0f && alt -> 0x263450L
+                    tz > 0f -> 0x1E2B44L
+                    alt -> 0x332B48L
+                    else -> 0x28213CL
                 }
-                wb.addBox(tx, -0.25f, tz, tileW - 0.1f, 0.5f, tileL - 0.1f, col)
-                zi++
+                flB.addBox(tx, -0.22f, tz, tileW - 0.08f, 0.44f, tileL - 0.08f, col)
             }
-            xi++
         }
-        // Center gold midfield line, center emblem ring & team perimeter strips
-        wb.addBox(0f, 0.02f, 0f, hw * 2f, 0.04f, 0.65f, 0xFACC15L, emissive = 0.85f)
-        wb.addTorusRing(0f, 0.04f, 0f, 6.2f, 0.16f, 0xFACC15L, majorSegs = 40, minorSegs = 6, emissive = 0.90f)
-        wb.addTorusRing(0f, 0.04f, 0f, 3.0f, 0.10f, 0x38BDF8L, majorSegs = 28, minorSegs = 6, emissive = 0.90f)
-        wb.addBox(-hw, 0.05f, 0f, 0.6f, 0.1f, hl * 2f, 0x38BDF8L, emissive = 0.7f)
-        wb.addBox(hw, 0.05f, 0f, 0.6f, 0.1f, hl * 2f, 0xFB7185L, emissive = 0.7f)
-        // Team spawn pads
-        wb.addTorusRing(0f, 0.04f, 32f, 7.5f, 0.14f, 0x38BDF8L, majorSegs = 32, minorSegs = 6, emissive = 0.8f)
-        wb.addTorusRing(0f, 0.04f, -32f, 7.5f, 0.14f, 0xFB7185L, majorSegs = 32, minorSegs = 6, emissive = 0.8f)
+        // Center boulevard double gold divider + dashed lane markings
+        flB.addBox(0f, 0.018f, 0f, hw * 2f, 0.036f, 0.58f, 0xFACC15L, emissive = 0.72f)
+        flB.addBox(0f, 0.02f, -0.95f, hw * 2f, 0.03f, 0.14f, 0xF8FAFCL, emissive = 0.25f)
+        flB.addBox(0f, 0.02f, 0.95f, hw * 2f, 0.03f, 0.14f, 0xF8FAFCL, emissive = 0.25f)
+        for (zLane in -40..40 step 8) {
+            if (abs(zLane) < 8) continue
+            flB.addBox(-11f, 0.016f, zLane.toFloat(), 0.22f, 0.024f, 3.6f, 0xE2E8F0L, emissive = 0.18f)
+            flB.addBox(11f, 0.016f, zLane.toFloat(), 0.22f, 0.024f, 3.6f, 0xE2E8F0L, emissive = 0.18f)
+        }
+        // Crosswalk stripes near both team spawn zones
+        for (xi in -4..4) {
+            flB.addBox(xi * 2.2f, 0.018f, 29f, 1.0f, 0.026f, 2.4f, 0xE2E8F0L, emissive = 0.2f)
+            flB.addBox(xi * 2.2f, 0.018f, -29f, 1.0f, 0.026f, 2.4f, 0xE2E8F0L, emissive = 0.2f)
+        }
+        // Center emblem neon halo rings
+        flB.addTorusRing(0f, 0.035f, 0f, 6.2f, 0.15f, 0xFACC15L, majorSegs = 40, minorSegs = 6, emissive = 0.88f)
+        flB.addTorusRing(0f, 0.035f, 0f, 3.1f, 0.10f, 0x38BDF8L, majorSegs = 28, minorSegs = 6, emissive = 0.92f)
+        // Team glowing neon side rails & spawn pads
+        flB.addBox(-hw, 0.06f, 0f, 0.55f, 0.12f, hl * 2f, 0x22D3EEL, emissive = 0.88f)
+        flB.addBox(hw, 0.06f, 0f, 0.55f, 0.12f, hl * 2f, 0xFB7185L, emissive = 0.88f)
+        flB.addTorusRing(0f, 0.035f, 32f, 7.6f, 0.14f, 0x38BDF8L, majorSegs = 32, minorSegs = 6, emissive = 0.86f)
+        flB.addTorusRing(0f, 0.035f, -32f, 7.6f, 0.14f, 0xFB7185L, majorSegs = 32, minorSegs = 6, emissive = 0.86f)
+        arenaFloor = flB.build()
 
-        // Solid 3D obstacles (houses, cover walls, pillars, platforms)
+        // 3. Detailed Coastal Modern Architecture, Cover Walls & Floodlight Gantries
+        val prB = GLMeshBuilder()
         for (obs in FraggoData.ARENA_OBSTACLES) {
             val cx = (obs.minX + obs.maxX) * 0.5f
             val cz = (obs.minZ + obs.maxZ) * 0.5f
             val sx = obs.maxX - obs.minX
             val sz = obs.maxZ - obs.minZ
             val h = obs.height
-            val baseCol = when (obs.style) {
-                "house" -> if (cz > 0) 0x1E3A8AL else 0x7F1D1DL
-                "platform" -> 0x334155L
-                "pillar" -> 0x475569L
-                else -> 0x1E293BL
-            }
-            val trimCol = when {
+            val neonCol = when {
                 obs.style == "platform" -> 0xFACC15L
                 cz > 0f -> 0x38BDF8L
                 cz < 0f -> 0xFB7185L
-                else -> 0xFACC15L
+                else -> 0xF472B6L
             }
-            wb.addBox(cx, h * 0.5f, cz, sx, h, sz, baseCol)
-            wb.addBox(cx, h + 0.12f, cz, sx + 0.25f, 0.24f, sz + 0.25f, trimCol, emissive = 0.55f)
+            when (obs.style) {
+                "house" -> {
+                    val facadeCol = if (cz > 0f) 0x2C3A52L else 0x4A2B3FL
+                    val plinthCol = 0x1A202CL
+                    // Base concrete plinth
+                    prB.addBox(cx, 0.35f, cz, sx + 0.2f, 0.7f, sz + 0.2f, plinthCol)
+                    // Main Art Deco body
+                    prB.addBox(cx, h * 0.5f, cz, sx, h, sz, facadeCol)
+                    // Recessed glass window bands
+                    val floors = (h / 1.6f).toInt().coerceAtLeast(2)
+                    for (fl in 1 until floors) {
+                        val wy = fl * (h / floors)
+                        prB.addBox(cx, wy, cz, sx + 0.08f, 0.55f, sz + 0.08f, 0x132642L)
+                        // Subtle warm interior window glow strips
+                        prB.addBox(cx, wy, cz, sx + 0.11f, 0.14f, sz + 0.11f, if (fl % 2 == 0) 0xFDBA74L else neonCol, emissive = 0.65f)
+                    }
+                    // Overhanging roof cornice + neon parapet + rooftop HVAC unit
+                    prB.addBox(cx, h + 0.16f, cz, sx + 0.55f, 0.32f, sz + 0.55f, 0x1E2636L)
+                    prB.addBox(cx, h + 0.36f, cz, sx + 0.42f, 0.10f, sz + 0.42f, neonCol, emissive = 0.88f)
+                    prB.addBox(cx - sx * 0.18f, h + 0.62f, cz, sx * 0.32f, 0.44f, sz * 0.32f, 0x334155L)
+                }
+                "platform" -> {
+                    // Elevated concrete deck with steel side girders & glowing trim
+                    prB.addBox(cx, h * 0.5f - 0.1f, cz, sx - 0.2f, h - 0.2f, sz - 0.2f, 0x283244L)
+                    prB.addBox(cx, h - 0.14f, cz, sx + 0.22f, 0.28f, sz + 0.22f, 0x3B4659L)
+                    prB.addBox(cx, h + 0.04f, cz, sx + 0.28f, 0.09f, sz + 0.28f, neonCol, emissive = 0.78f)
+                }
+                "pillar" -> {
+                    // Fluted modern stadium column with capital & glowing band
+                    prB.addBox(cx, 0.35f, cz, sx + 0.35f, 0.7f, sz + 0.35f, 0x1B2230L)
+                    prB.addBox(cx, h * 0.5f, cz, sx, h, sz, 0x3F4B60L)
+                    prB.addBox(cx, h * 0.55f, cz, sx + 0.12f, 0.24f, sz + 0.12f, neonCol, emissive = 0.88f)
+                    prB.addBox(cx, h + 0.16f, cz, sx + 0.36f, 0.32f, sz + 0.36f, 0x1E2636L)
+                    prB.addBox(cx, h + 0.36f, cz, sx + 0.22f, 0.12f, sz + 0.22f, neonCol, emissive = 0.92f)
+                }
+                else -> {
+                    // Beveled concrete jersey barrier with yellow-black / team hazard strip
+                    prB.addBox(cx, 0.22f, cz, sx + 0.26f, 0.44f, sz + 0.26f, 0x1F2735L)
+                    prB.addBox(cx, h * 0.52f, cz, sx, h * 0.88f, sz, 0x344156L)
+                    prB.addBox(cx, h * 0.72f, cz, sx + 0.10f, 0.14f, sz + 0.10f, 0xFACC15L, emissive = 0.42f)
+                    prB.addBox(cx, h + 0.08f, cz, sx + 0.18f, 0.18f, sz + 0.18f, neonCol, emissive = 0.80f)
+                }
+            }
         }
+        // Perimeter stadium low walls with glass rail caps
+        prB.addBox(0f, 2.2f, -hl - 1.2f, hw * 2f + 4f, 4.4f, 1.8f, 0x1E2638L)
+        prB.addBox(0f, 4.5f, -hl - 1.2f, hw * 2f + 4f, 0.24f, 2.1f, 0xFB7185L, emissive = 0.82f)
+        prB.addBox(0f, 2.2f, hl + 1.2f, hw * 2f + 4f, 4.4f, 1.8f, 0x1E2638L)
+        prB.addBox(0f, 4.5f, hl + 1.2f, hw * 2f + 4f, 0.24f, 2.1f, 0x38BDF8L, emissive = 0.82f)
+        prB.addBox(-hw - 1.2f, 2.2f, 0f, 1.8f, 4.4f, hl * 2f + 4f, 0x1B2335L)
+        prB.addBox(-hw - 1.2f, 4.5f, 0f, 2.1f, 0.24f, hl * 2f + 4f, 0xFACC15L, emissive = 0.76f)
+        prB.addBox(hw + 1.2f, 2.2f, 0f, 1.8f, 4.4f, hl * 2f + 4f, 0x1B2335L)
+        prB.addBox(hw + 1.2f, 4.5f, 0f, 2.1f, 0.24f, hl * 2f + 4f, 0xF472B6L, emissive = 0.76f)
 
-        // Outer stadium rim walls & floodlight towers
-        wb.addBox(0f, 3.2f, -hl - 1.2f, hw * 2f + 4f, 6.4f, 2f, 0x0F2654L)
-        wb.addBox(0f, 3.2f, hl + 1.2f, hw * 2f + 4f, 6.4f, 2f, 0x0F2654L)
-        wb.addBox(-hw - 1.2f, 3.2f, 0f, 2f, 6.4f, hl * 2f + 4f, 0x0B1E44L)
-        wb.addBox(hw + 1.2f, 3.2f, 0f, 2f, 6.4f, hl * 2f + 4f, 0x0B1E44L)
+        // Sleek stadium floodlight towers & glowing street lamps
         for (zPos in listOf(-36f, -12f, 12f, 36f)) {
-            for (xSide in listOf(-hw - 2.2f, hw + 2.2f)) {
-                wb.addCylinder(xSide, 9f, zPos, 0.5f, 0.7f, 18f, 0x334155L)
-                wb.addBox(xSide, 18.2f, zPos, 2.2f, 1.0f, 3.2f, if (zPos >= 0) 0x38BDF8L else 0xFACC15L, emissive = 0.95f)
+            for (xSide in listOf(-hw - 2.4f, hw + 2.4f)) {
+                prB.addCylinder(xSide, 9.5f, zPos, 0.36f, 0.62f, 19f, 0x2B3447L, segments = 8)
+                prB.addBox(xSide, 19.2f, zPos, 3.0f, 0.85f, 4.2f, 0x181E2CL)
+                prB.addBox(xSide, 19.2f, zPos, 3.1f, 0.36f, 3.8f, if (zPos >= 0) 0xFDE68AL else 0xF9A8D4L, emissive = 1.0f)
             }
         }
-        arenaWorld = wb.build()
+        arenaProps = prB.build()
+
+        // 4. Distant Vice City Skyline Silhouettes + Lit Emissive Windows
+        val cityB = GLMeshBuilder()
+        val rng = java.util.Random(42L)
+        val numTowers = 28
+        for (i in 0 until numTowers) {
+            val ang = i * (2f * PI.toFloat() / numTowers)
+            val dist = 82f + (i % 3) * 14f
+            val tx = cos(ang) * dist
+            val tz = sin(ang) * dist
+            val tw = 7f + rng.nextFloat() * 10f
+            val td = 7f + rng.nextFloat() * 10f
+            val th = 22f + rng.nextFloat() * 44f
+            val bCol = when (i % 4) {
+                0 -> 0x1E223AL
+                1 -> 0x251F3EL
+                2 -> 0x1A2438L
+                else -> 0x2B1F36L
+            }
+            val glowCol = when (i % 4) {
+                0 -> 0xFB7185L
+                1 -> 0x38BDF8L
+                2 -> 0xFDBA74L
+                else -> 0xC084FCL
+            }
+            cityB.addBox(tx, th * 0.5f - 4f, tz, tw, th, td, bCol, rotY = -ang)
+            // Rooftop crown beacon strip & Art Deco spire
+            cityB.addBox(tx, th - 3.6f, tz, tw + 0.3f, 0.7f, td + 0.3f, glowCol, emissive = 0.95f, rotY = -ang)
+            if (i % 3 == 0) {
+                cityB.addCylinder(tx, th + 3.5f, tz, 0.15f, 0.55f, 14f, 0x283244L, segments = 6)
+                cityB.addSphere(tx, th + 10.6f, tz, 0.7f, 0.7f, 0.7f, 0xFF4D6DL, emissive = 1.0f)
+            }
+            // Horizontal glowing window bands
+            var wy = 8f
+            while (wy < th - 6f) {
+                cityB.addBox(tx, wy, tz, tw + 0.18f, 0.48f, td + 0.18f, if ((wy.toInt() + i) % 2 == 0) 0xFDE68AL else glowCol, emissive = 0.85f, rotY = -ang)
+                wy += 7.5f
+            }
+        }
+        citySkyline = cityB.build()
+
+        // 5. Coastal Vice City Palm Trees lining outer stadium perimeter
+        val palmB = GLMeshBuilder()
+        val palmSpots = listOf(
+            Triple(-hw - 5.5f, 0f, -24f), Triple(-hw - 5.5f, 0f, 0f), Triple(-hw - 5.5f, 0f, 24f),
+            Triple(hw + 5.5f, 0f, -24f), Triple(hw + 5.5f, 0f, 0f), Triple(hw + 5.5f, 0f, 24f),
+            Triple(-18f, 0f, -hl - 5.5f), Triple(0f, 0f, -hl - 6.5f), Triple(18f, 0f, -hl - 5.5f),
+            Triple(-18f, 0f, hl + 5.5f), Triple(18f, 0f, hl + 5.5f),
+        )
+        palmSpots.forEachIndexed { idx, (px, py, pz) ->
+            val leanDirX = if (px < 0f) 1.3f else -1.3f
+            val leanDirZ = if (pz < 0f) 0.9f else -0.9f
+            palmB.addPalmTree(px, py, pz, height = 12f + (idx % 3) * 1.8f, leanX = leanDirX, leanZ = leanDirZ, seed = idx)
+        }
+        palmTrees = palmB.build()
 
         // Armored 3D Bunkers
         fun buildBunker(teamHex: Long): GLMesh {
             val b = GLMeshBuilder()
-            b.addCylinder(0f, 0.75f, 0f, 2.15f, 2.55f, 1.5f, 0x1E293BL, segments = 8)
-            b.addSphere(0f, 1.55f, 0f, 1.95f, 1.25f, 1.95f, teamHex, stacks = 8, slices = 12)
-            b.addTorusRing(0f, 1.45f, 0f, 2.12f, 0.16f, 0xFACC15L, majorSegs = 24, minorSegs = 6, emissive = 0.9f)
-            b.addCylinder(0f, 2.6f, 0f, 0.45f, 0.55f, 0.8f, 0x0F172AL, segments = 10)
-            b.addSphere(0f, 3.1f, 0f, 0.42f, 0.42f, 0.42f, teamHex, emissive = 0.95f)
+            b.addCylinder(0f, 0.75f, 0f, 2.25f, 2.65f, 1.5f, 0x1E2638L, segments = 10)
+            b.addTorusRing(0f, 0.14f, 0f, 2.66f, 0.12f, teamHex, majorSegs = 24, minorSegs = 5, emissive = 0.8f)
+            b.addSphere(0f, 1.58f, 0f, 2.02f, 1.28f, 2.02f, teamHex, stacks = 8, slices = 14)
+            b.addTorusRing(0f, 1.48f, 0f, 2.16f, 0.15f, 0xFACC15L, majorSegs = 24, minorSegs = 6, emissive = 0.92f)
+            b.addCylinder(0f, 2.62f, 0f, 0.48f, 0.58f, 0.82f, 0x141925L, segments = 10)
+            b.addSphere(0f, 3.16f, 0f, 0.46f, 0.46f, 0.46f, teamHex, emissive = 1.0f)
             return b.build()
         }
         blueBunkerMesh = buildBunker(0x38BDF8L)
@@ -336,9 +469,10 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         // Glowing 3D Energy Cores
         fun buildCore(teamHex: Long): GLMesh {
             val b = GLMeshBuilder()
-            b.addCylinder(0f, 0.4f, 0f, 3.0f, 3.4f, 0.8f, 0x1E293BL, segments = 12)
-            b.addSphere(0f, 3.0f, 0f, 1.7f, 2.3f, 1.7f, teamHex, stacks = 6, slices = 6, emissive = 0.95f)
-            b.addTorusRing(0f, 3.0f, 0f, 2.8f, 0.18f, 0xFACC15L, majorSegs = 28, minorSegs = 6, emissive = 0.95f)
+            b.addCylinder(0f, 0.42f, 0f, 3.05f, 3.5f, 0.84f, 0x1E2638L, segments = 14)
+            b.addTorusRing(0f, 0.86f, 0f, 3.05f, 0.12f, teamHex, majorSegs = 28, minorSegs = 5, emissive = 0.95f)
+            b.addSphere(0f, 3.05f, 0f, 1.72f, 2.38f, 1.72f, teamHex, stacks = 8, slices = 10, emissive = 0.95f)
+            b.addTorusRing(0f, 3.05f, 0f, 2.88f, 0.18f, 0xFACC15L, majorSegs = 28, minorSegs = 6, emissive = 0.95f)
             return b.build()
         }
         blueCoreMesh = buildCore(0x38BDF8L)
@@ -346,28 +480,28 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
 
         // Jump Pad glowing disc
         val jpB = GLMeshBuilder()
-        jpB.addCylinder(0f, 0.12f, 0f, 2.4f, 2.6f, 0.24f, 0x0F172AL, segments = 20)
+        jpB.addCylinder(0f, 0.12f, 0f, 2.4f, 2.65f, 0.24f, 0x131A28L, segments = 20)
         jpB.addTorusRing(0f, 0.28f, 0f, 2.1f, 0.14f, 0x22D3EEL, majorSegs = 24, minorSegs = 6, emissive = 0.95f)
         jpB.addTorusRing(0f, 0.34f, 0f, 1.2f, 0.09f, 0xFFFFFFL, majorSegs = 20, minorSegs = 6, emissive = 0.95f)
         jumpPadMesh = jpB.build()
 
         // 3D Turret
         val tB = GLMeshBuilder()
-        tB.addCylinder(0f, 0.45f, 0f, 0.65f, 0.85f, 0.9f, 0x334155L, segments = 12)
-        tB.addSphere(0f, 1.05f, 0f, 0.55f, 0.55f, 0.55f, 0xA855F7L, stacks = 8, slices = 10)
-        tB.addCylinder(0f, 1.05f, 0.72f, 0.12f, 0.15f, 0.8f, 0xFACC15L, emissive = 0.85f, rotX = (PI / 2.0).toFloat())
+        tB.addCylinder(0f, 0.45f, 0f, 0.65f, 0.88f, 0.9f, 0x2C3649L, segments = 12)
+        tB.addSphere(0f, 1.05f, 0f, 0.56f, 0.56f, 0.56f, 0xA855F7L, stacks = 8, slices = 10)
+        tB.addCylinder(0f, 1.05f, 0.72f, 0.12f, 0.16f, 0.85f, 0xFACC15L, emissive = 0.88f, rotX = (PI / 2.0).toFloat())
         turretMesh = tB.build()
 
         // Unit ground team rings
         fun buildRing(col: Long): GLMesh {
             val b = GLMeshBuilder()
-            b.addTorusRing(0f, 0.06f, 0f, 0.95f, 0.065f, col, majorSegs = 22, minorSegs = 5, emissive = 0.95f)
+            b.addTorusRing(0f, 0.06f, 0f, 0.96f, 0.068f, col, majorSegs = 24, minorSegs = 5, emissive = 0.95f)
             return b.build()
         }
         unitRingBlue = buildRing(0x38BDF8L)
         unitRingRed = buildRing(0xFB7185L)
 
-        // Energy orb (projectiles & muzzle flash)
+        // Energy orb
         val oB = GLMeshBuilder()
         oB.addSphere(0f, 0f, 0f, 0.42f, 0.42f, 0.42f, 0xFFFFFFL, stacks = 7, slices = 10, emissive = 1f)
         orbMesh = oB.build()
@@ -382,21 +516,24 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         bB.addBox(0f, 0f, 0.5f, 0.14f, 0.14f, 1.0f, 0xFFFFFFL, emissive = 1f)
         beamMesh = bB.build()
 
-        // First-person 3D weapon viewmodel
+        // Detailed First-Person 3D Tactical Weapon Viewmodel
         val fpB = GLMeshBuilder()
-        fpB.addBox(0f, 0f, -0.4f, 0.16f, 0.20f, 0.90f, 0x1E293BL)
-        fpB.addCylinder(0f, 0.02f, -1.05f, 0.045f, 0.055f, 0.65f, 0x0F172AL, rotX = (PI / 2.0).toFloat())
-        fpB.addBox(0f, 0.12f, -0.52f, 0.08f, 0.06f, 0.42f, 0x38BDF8L, emissive = 0.9f)
+        fpB.addBox(0f, 0f, -0.42f, 0.14f, 0.18f, 0.86f, 0x222938L)
+        fpB.addBox(0f, 0.06f, -0.34f, 0.15f, 0.05f, 0.52f, 0x334155L)
+        fpB.addCylinder(0f, 0.02f, -1.04f, 0.036f, 0.044f, 0.58f, 0x111827L, segments = 10, rotX = (PI / 2.0).toFloat())
+        fpB.addBox(0f, 0.135f, -0.48f, 0.065f, 0.055f, 0.22f, 0x181E2CL) // optic rail
+        fpB.addBox(0f, 0.135f, -0.36f, 0.055f, 0.040f, 0.02f, 0x38BDF8L, emissive = 1f) // holo lens
+        fpB.addBox(0.075f, 0.01f, -0.58f, 0.018f, 0.032f, 0.36f, 0xFACC15L, emissive = 0.9f) // side glow rail
         fpGunMesh = fpB.build()
 
-        // Soft grounded contact shadow disc
+        // Soft directional ground contact shadow
         val shB = GLMeshBuilder()
-        shB.addCylinder(0f, 0.015f, 0f, 1.05f, 1.05f, 0.02f, 0x020617L, segments = 16)
+        shB.addCylinder(0f, 0.015f, 0f, 1.15f, 1.15f, 0.02f, 0x090414L, segments = 16)
         shadowDiscMesh = shB.build()
 
-        // High stadium floating holographic ring
+        // High floating golden-hour arena halo ring
         val skB = GLMeshBuilder()
-        skB.addTorusRing(0f, 0f, 0f, 34f, 0.45f, 0x38BDF8L, majorSegs = 48, minorSegs = 6, emissive = 0.9f)
+        skB.addTorusRing(0f, 0f, 0f, 34f, 0.42f, 0xFB7185L, majorSegs = 48, minorSegs = 6, emissive = 0.92f)
         skyHaloMesh = skB.build()
     }
 
@@ -412,61 +549,94 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         val f = frame ?: return
         val t = (System.nanoTime() - startNs) / 1_000_000_000f
 
-        // Crisp Solaris sky gradient base
-        GLES20.glClearColor(0.08f, 0.22f, 0.52f, 1f)
+        // Vibrant sunny coastal Miami horizon clear color
+        GLES20.glClearColor(0.18f, 0.36f, 0.64f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
         val isFirst = f.cameraMode == CameraMode.FIRST
         val fov = when {
             f.isAiming && f.scopeType == "scope" -> 26f
             f.isAiming && f.scopeType == "reddot" -> 42f
-            f.overcharged -> 67f
-            else -> 60f
+            f.overcharged -> (66f + f.fovSurge * 0.5f).coerceIn(54f, 74f)
+            else -> (60f + f.fovSurge).coerceIn(54f, 70f)
         }
-        Matrix.perspectiveM(proj, 0, fov, aspect, 0.4f, 180f)
+        Matrix.perspectiveM(proj, 0, fov, aspect, 0.4f, 240f)
 
         val sinY = sin(f.playerYawRad)
         val cosY = cos(f.playerYawRad)
         val shakeAmp = f.screenShake * 0.22f
         val shakeX = sin(t * 71f) * shakeAmp
         val shakeY = cos(t * 59f) * shakeAmp
-        val camBack = if (isFirst) 0f else 6.6f
+        val camBack = if (isFirst) 0f else 6.4f
         val camX = f.playerX - sinY * camBack + shakeX
         val camZ = f.playerZ + cosY * camBack
-        val camY = (if (isFirst) 2.15f else 3.85f) + f.playerY * 0.85f + shakeY
+        val camY = (if (isFirst) 2.15f else 3.72f) + f.playerY * 0.85f + shakeY + f.cameraDip
 
         val lookDist = 28f
         val lookX = f.playerX + sinY * lookDist + shakeX * 1.4f
         val lookZ = f.playerZ - cosY * lookDist
-        val lookY = camY + sin(f.playerPitchRad + f.shotKick * 0.04f) * lookDist - (if (isFirst) 0f else 1.5f)
-        Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f)
+        val lookY = camY + sin(f.playerPitchRad + f.shotKick * 0.04f) * lookDist - (if (isFirst) 0f else 1.4f)
+        // Dynamic subtle strafe banking camera roll
+        val rollRad = f.cameraRollDeg * PI.toFloat() / 180f
+        val upX = sin(rollRad) * cosY
+        val upZ = sin(rollRad) * sinY
+        val upY = cos(rollRad)
+        Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ, upX, upY, upZ)
         matMul(vp, proj, view)
+
+        // Bright golden-hour coastal sun direction
+        val sunX = 0.48f
+        val sunY = 0.42f
+        val sunZ = -0.76f
 
         shader.use()
         shader.setScene(
-            fogR = 0.09f, fogG = 0.24f, fogB = 0.54f,
-            fogDensity = 0.0115f,
-            lightX = 0.35f, lightY = 0.90f, lightZ = 0.45f,
+            fogR = 0.84f, fogG = 0.56f, fogB = 0.62f,
+            fogDensity = 0.0068f,
+            lightX = sunX, lightY = sunY, lightZ = sunZ,
             camX = camX, camY = camY, camZ = camZ,
+            timeSec = t,
         )
 
-        // 1. Arena World + Floating Sky Halo
+        // 0. Atmospheric Vice City Sunset Sky Dome (centered on camera, no depth write)
+        GLES20.glDepthMask(false)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, camX, camY * 0.3f, camZ)
+        matMul(mvp, vp, model)
+        shader.setMaterial(surfaceMode = 3f)
+        shader.setTransform(mvp, model)
+        skyDome.draw(shader)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glDepthMask(true)
+
+        // 1. Wet-Asphalt Arena Deck (surfaceMode = 1f for puddle sunset reflections!)
         Matrix.setIdentityM(model, 0)
         matMul(mvp, vp, model)
-        shader.setMaterial()
+        shader.setMaterial(surfaceMode = 1f, gloss = 0.68f, rimR = 1.0f, rimG = 0.46f, rimB = 0.62f, rimStrength = 0.35f)
         shader.setTransform(mvp, model)
-        arenaWorld.draw(shader)
+        arenaFloor.draw(shader)
 
+        // 2. Modern Coastal Architecture, Barriers & Floodlight Gantries (surfaceMode = 2f)
+        shader.setMaterial(surfaceMode = 2f, gloss = 0.38f, rimR = 1.0f, rimG = 0.50f, rimB = 0.60f, rimStrength = 0.42f)
+        arenaProps.draw(shader)
+        citySkyline.draw(shader)
+
+        // 3. Coastal Palm Trees catching warm sunset rim light
+        shader.setMaterial(surfaceMode = 0f, gloss = 0.25f, rimR = 1.0f, rimG = 0.62f, rimB = 0.38f, rimStrength = 0.48f)
+        palmTrees.draw(shader)
+
+        // 4. Floating Sunset Neon Stadium Halo
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, 0f, 24f + sin(t * 0.5f) * 1.2f, 0f)
-        Matrix.rotateM(model, 0, t * 8f, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, t * 7f, 0f, 1f, 0f)
         matMul(mvp, vp, model)
-        shader.setMaterial(alpha = 0.48f)
+        shader.setMaterial(alpha = 0.52f, surfaceMode = 4f)
         shader.setTransform(mvp, model)
         skyHaloMesh.draw(shader)
-        shader.setMaterial()
 
-        // 2. Jump Pads
+        // 5. Jump Pads
+        shader.setMaterial(surfaceMode = 0f, gloss = 0.58f)
         for (pad in FraggoData.JUMP_PADS) {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, pad.x, 0f, pad.z)
@@ -476,7 +646,7 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             jumpPadMesh.draw(shader)
         }
 
-        // 3. Bunkers & Cores
+        // 6. Bunkers & Cores
         for (st in f.structures) {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, st.x, 0f, st.z)
@@ -485,7 +655,7 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
                 Matrix.translateM(model, 0, 0f, sin(t * 2.5f) * 0.35f, 0f)
             }
             matMul(mvp, vp, model)
-            shader.setMaterial(flash = st.hurtFlash * 0.7f)
+            shader.setMaterial(flash = st.hurtFlash * 0.7f, surfaceMode = 0f, gloss = 0.62f)
             shader.setTransform(mvp, model)
             when {
                 st.kind == "core" && st.team == Team.BLUE -> blueCoreMesh.draw(shader)
@@ -495,25 +665,25 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             }
         }
 
-        // 4. All Heroes — smooth articulated 3D rigs!
+        // 7. All Heroes — athletic AAA sculpted 3D rigs with warm sun key & sunset rim!
         for (u in f.units) {
             if (u.isPlayer && isFirst) continue
-            // Soft grounded contact shadow + team ring
+            // Elongated directional sun contact shadow
             Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, u.x, 0.01f, u.z)
+            Matrix.translateM(model, 0, u.x - sunX * 0.45f, 0.012f, u.z - sunZ * 0.45f)
+            Matrix.scaleM(model, 0, 1.05f, 1f, 1.38f)
             matMul(mvp, vp, model)
-            shader.setMaterial(alpha = 0.42f)
+            shader.setMaterial(alpha = 0.44f, surfaceMode = 4f)
             shader.setTransform(mvp, model)
             shadowDiscMesh.draw(shader)
 
             Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, u.x, 0.02f, u.z)
+            Matrix.translateM(model, 0, u.x, 0.024f, u.z)
             matMul(mvp, vp, model)
-            shader.setMaterial()
+            shader.setMaterial(surfaceMode = 4f)
             shader.setTransform(mvp, model)
             if (u.team == Team.BLUE) unitRingBlue.draw(shader) else unitRingRed.draw(shader)
 
-            // Engine uses yaw=0 facing -Z; HeroGLRig faces +Z, so convert yaw: 180 - deg(yaw)
             val meshYawDeg = 180f - (u.yawRad * 180f / PI.toFloat())
             getRig(u.heroId).draw(
                 shader = shader,
@@ -528,47 +698,50 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
                 recoil = u.muzzleFlash,
                 tintHex = u.skinTintHex,
                 flash = u.hurtFlash * 0.85f,
+                rimR = if (u.team == Team.BLUE) 0.45f else 1.0f,
+                rimG = if (u.team == Team.BLUE) 0.84f else 0.42f,
+                rimB = if (u.team == Team.BLUE) 1.0f else 0.60f,
+                rimStrength = 0.56f,
             )
 
             if (u.muzzleFlash > 0.15f) {
-                val mx = u.x + sin(u.yawRad) * 1.45f
-                val mz = u.z - cos(u.yawRad) * 1.45f
+                val mx = u.x + sin(u.yawRad) * 1.48f
+                val mz = u.z - cos(u.yawRad) * 1.48f
                 Matrix.setIdentityM(model, 0)
                 Matrix.translateM(model, 0, mx, u.y + 1.50f, mz)
-                val s = u.muzzleFlash * 0.9f
+                val s = u.muzzleFlash * 0.95f
                 Matrix.scaleM(model, 0, s, s, s)
                 matMul(mvp, vp, model)
-                shader.setMaterial(tintR = 1f, tintG = 0.82f, tintB = 0.15f, tintStrength = 1f)
+                shader.setMaterial(tintR = 1f, tintG = 0.85f, tintB = 0.22f, tintStrength = 1f, surfaceMode = 4f)
                 shader.setTransform(mvp, model)
                 orbMesh.draw(shader)
             }
         }
 
-        // 5. Drake 3D Turrets
+        // 8. Drake 3D Turrets
+        shader.setMaterial(surfaceMode = 0f, gloss = 0.55f)
         for (tur in f.turrets) {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, tur.x, 0f, tur.z)
             Matrix.rotateM(model, 0, t * 70f, 0f, 1f, 0f)
             matMul(mvp, vp, model)
-            shader.setMaterial()
             shader.setTransform(mvp, model)
             turretMesh.draw(shader)
         }
 
-        // 6. Projectiles
+        // 9. Projectiles, Tracers, Shockwave Rings & Hit Sparks (crisp unlit VFX)
         for (pr in f.projectiles) {
             val r = ((pr.colorHex shr 16) and 0xFF) / 255f
             val g = ((pr.colorHex shr 8) and 0xFF) / 255f
             val b = (pr.colorHex and 0xFF) / 255f
             Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, pr.x, 1.45f, pr.z)
+            Matrix.translateM(model, 0, pr.x, pr.y, pr.z)
             matMul(mvp, vp, model)
-            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 0.95f)
+            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 0.95f, surfaceMode = 4f)
             shader.setTransform(mvp, model)
             orbMesh.draw(shader)
         }
 
-        // 7. 3D Laser Tracers
         for (tr in f.tracers) {
             val dx = tr.x2 - tr.x1
             val dz = tr.z2 - tr.z1
@@ -580,15 +753,14 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, tr.x1, 1.48f, tr.z1)
             Matrix.rotateM(model, 0, angDeg, 0f, 1f, 0f)
-            val th = (tr.width * 0.25f).coerceIn(0.4f, 1.8f) * tr.alpha
+            val th = (tr.width * 0.28f).coerceIn(0.45f, 1.9f) * tr.alpha
             Matrix.scaleM(model, 0, th, th, len)
             matMul(mvp, vp, model)
-            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 0.95f, alpha = tr.alpha)
+            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 0.95f, alpha = tr.alpha, surfaceMode = 4f)
             shader.setTransform(mvp, model)
             beamMesh.draw(shader)
         }
 
-        // 8. Expanding 3D Shockwave Rings
         for (wv in f.waves) {
             val r = ((wv.colorHex shr 16) and 0xFF) / 255f
             val g = ((wv.colorHex shr 8) and 0xFF) / 255f
@@ -597,12 +769,11 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             Matrix.translateM(model, 0, wv.x, 0.1f, wv.z)
             Matrix.scaleM(model, 0, wv.radius.coerceAtLeast(0.2f), 1f, wv.radius.coerceAtLeast(0.2f))
             matMul(mvp, vp, model)
-            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 0.95f, alpha = wv.alpha * 0.85f)
+            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 0.95f, alpha = wv.alpha * 0.85f, surfaceMode = 4f)
             shader.setTransform(mvp, model)
             waveRingMesh.draw(shader)
         }
 
-        // 8b. 3D Hit Sparks & Explosion Debris
         for (sp in f.sparks) {
             val r = ((sp.colorHex shr 16) and 0xFF) / 255f
             val g = ((sp.colorHex shr 8) and 0xFF) / 255f
@@ -612,12 +783,26 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             val s = sp.size * (0.4f + 0.6f * sp.alpha)
             Matrix.scaleM(model, 0, s, s, s)
             matMul(mvp, vp, model)
-            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 1f, alpha = sp.alpha)
+            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 1f, alpha = sp.alpha, surfaceMode = 4f)
             shader.setTransform(mvp, model)
             orbMesh.draw(shader)
         }
 
-        // 9. First-person 3D Weapon Viewmodel (attached to camera space with walk bob & recoil kick)
+        // Golden-hour drifting sun-dust motes around the player for rich atmospheric depth
+        shader.setMaterial(tintR = 1.0f, tintG = 0.80f, tintB = 0.52f, tintStrength = 1f, alpha = 0.52f, surfaceMode = 4f)
+        for (i in 0 until 14) {
+            val mx = f.playerX + sin(i * 2.13f + t * 0.25f) * (7f + (i % 4) * 3.5f)
+            val my = 1.2f + ((t * 0.45f + i * 0.65f) % 6.5f)
+            val mz = f.playerZ + cos(i * 1.71f + t * 0.22f) * (7f + (i % 3) * 4.0f)
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, mx, my, mz)
+            Matrix.scaleM(model, 0, 0.14f, 0.14f, 0.14f)
+            matMul(mvp, vp, model)
+            shader.setTransform(mvp, model)
+            orbMesh.draw(shader)
+        }
+
+        // 10. First-person 3D Weapon Viewmodel
         if (isFirst && !(f.isAiming && f.scopeType == "scope")) {
             val hero = FraggoData.heroById(f.playerHeroId)
             val hr = ((hero.accentColor shr 16) and 0xFF) / 255f
@@ -633,8 +818,7 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
                 -0.55f + f.shotKick * 0.14f,
             )
             Matrix.rotateM(model, 0, f.shotKick * 12f, 1f, 0f, 0f)
-            shader.setMaterial(tintR = hr, tintG = hg, tintB = hb, tintStrength = 0.25f)
-            // Render directly in projection space (camera-local)
+            shader.setMaterial(tintR = hr, tintG = hg, tintB = hb, tintStrength = 0.22f, surfaceMode = 0f, gloss = 0.65f)
             matMul(mvp, proj, model)
             shader.setTransform(mvp, model)
             fpGunMesh.draw(shader)
@@ -651,8 +835,18 @@ fun ArenaGLView(
     renderer.frame = frame
     val surfaceHolder = remember { arrayOfNulls<GLSurfaceView>(1) }
 
-    DisposableEffect(Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> surfaceHolder[0]?.onResume()
+                Lifecycle.Event.ON_PAUSE -> surfaceHolder[0]?.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             surfaceHolder[0]?.onPause()
         }
     }

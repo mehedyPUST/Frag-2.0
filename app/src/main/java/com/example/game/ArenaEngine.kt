@@ -21,8 +21,16 @@ class ArenaUnit(
     var hp: Int = maxHp
     var y: Float = 0f
     var vy: Float = 0f
+    var vx: Float = 0f
+    var vz: Float = 0f
+    var knockVx: Float = 0f
+    var knockVz: Float = 0f
+    var coyoteTimer: Float = 0f
+    var jumpBufferTimer: Float = 0f
+    var wasAirborne: Boolean = false
     var alive: Boolean = true
     var respawnTimer: Float = 0f
+    var respawnDuration: Float = 5f
     var ammo: Int = hero.magSize
     var reloadTimer: Float = 0f
     var fireCooldown: Float = 0f
@@ -68,13 +76,17 @@ class ArenaProjectile(
     val team: Team,
     val ownerId: String,
     var x: Float,
+    var y: Float,
     var z: Float,
     var vx: Float,
+    var vy: Float,
     var vz: Float,
     val damage: Int,
     val splashRadius: Float,
     val colorHex: Long,
     var life: Float,
+    val lifeInit: Float = life,
+    val gravity: Float = 4.2f,
 )
 
 class ArenaTracer(
@@ -189,6 +201,9 @@ data class MatchHudSnapshot(
     val scopeType: String,
     val isAiming: Boolean,
     val respawnSeconds: Int,
+    val respawnProgress: Float,
+    val lastKillerName: String,
+    val lastKillerHeroId: String,
     val bannerText: String,
     val bannerSub: String,
     val bannerColorHex: Long,
@@ -246,7 +261,7 @@ class ArenaEngine(
     var finished = false
     var inputFrozen = false
 
-    // Player inputs
+    // Player inputs & smooth physics feel
     var moveX = 0f
     var moveY = 0f
     var firing = false
@@ -254,9 +269,16 @@ class ArenaEngine(
     var isAiming = false
     var sensitivity = 1.0f
     var cameraPitch = 0f
+    var cameraRoll = 0f
+    var cameraDip = 0f
+    var fovSurge = 0f
     var shotKick = 0f
     var screenShake = 0f
     var walkBobPhase = 0f
+    private var lookVelYaw = 0f
+    private var lookVelPitch = 0f
+    private var lastKillerName = ""
+    private var lastKillerHeroId = ""
     private var hitstopTimer = 0f
     var renderTick = 0L
 
@@ -342,17 +364,19 @@ class ArenaEngine(
 
     fun addLookDelta(dx: Float, dy: Float) {
         if (inputFrozen || finished) return
-        val factor = 0.0046f * sensitivity * (if (isAiming && playerUnit.hero.scopeType == "scope") 0.45f else 1f)
-        playerUnit.yaw += dx * factor
-        cameraPitch = (cameraPitch - dy * factor * 0.55f).coerceIn(-0.28f, 0.28f)
+        val adsMult = if (isAiming && playerUnit.hero.scopeType == "scope") 0.44f else if (isAiming) 0.72f else 1f
+        val speedMag = hypot(dx, dy)
+        // Smooth subtle flick acceleration like modern mobile AAA shooters
+        val accel = (0.92f + (speedMag * 0.012f).coerceAtMost(0.65f))
+        val factor = 0.0044f * sensitivity * adsMult * accel
+        lookVelYaw += dx * factor
+        lookVelPitch -= dy * factor * 0.56f
     }
 
     fun triggerJump() {
         if (inputFrozen || finished || !playerUnit.alive) return
-        if (playerUnit.y <= 0.05f) {
-            playerUnit.vy = 13.5f
-            audio.playJump()
-        }
+        // Jump buffer makes jumping feel instant even right before touching ground
+        playerUnit.jumpBufferTimer = 0.14f
     }
 
     fun triggerReload() {
@@ -422,6 +446,10 @@ class ArenaEngine(
         target.isPlayer = true
         playerUnit = target
         cameraPitch = 0f
+        cameraRoll = 0f
+        cameraDip = 0f
+        lookVelYaw = 0f
+        lookVelPitch = 0f
         isAiming = false
         audio.playSwitch()
         setBanner(target.hero.name, "SQUAD SWITCH", target.hero.accentColor, 1.0f)
@@ -476,13 +504,34 @@ class ArenaEngine(
             multiKillTimer -= dt
             if (multiKillTimer <= 0f) multiKillStreak = 0
         }
-        shotKick = (shotKick - dt * 6.5f).coerceAtLeast(0f)
-        screenShake = (screenShake - dt * 3.8f).coerceAtLeast(0f)
+        shotKick = (shotKick - dt * 6.8f).coerceAtLeast(0f)
+        screenShake = (screenShake - dt * 4.2f).coerceAtLeast(0f)
+        cameraDip *= (1f - dt * 9.5f).coerceIn(0f, 1f)
         hitIndicatorAlpha = (hitIndicatorAlpha - dt * 1.35f).coerceAtLeast(0f)
-        val moveMag = hypot(moveX, moveY).coerceIn(0f, 1f)
-        if (moveMag > 0.08f && playerUnit.y <= 0.1f) {
-            walkBobPhase += dt * (8.5f + moveMag * 3.5f)
+
+        // Exponentially smoothed camera look inertia + soft aim assist
+        if (inputFrozen || !playerUnit.alive) {
+            lookVelYaw = 0f
+            lookVelPitch = 0f
+        } else {
+            val lookApply = (dt * 26f).coerceAtMost(1f)
+            playerUnit.yaw += lookVelYaw * lookApply
+            cameraPitch = (cameraPitch + lookVelPitch * lookApply).coerceIn(-0.32f, 0.32f)
+            lookVelYaw *= (1f - lookApply)
+            lookVelPitch *= (1f - lookApply)
+            applySoftAimAssist(playerUnit, dt)
         }
+
+        val playerSpeed = hypot(playerUnit.vx, playerUnit.vz)
+        val normSpeed = (playerSpeed / playerUnit.hero.speed.coerceAtLeast(1f)).coerceIn(0f, 1.4f)
+        if (playerSpeed > 0.6f && playerUnit.y <= 0.1f) {
+            walkBobPhase += dt * (7.2f + normSpeed * 5.2f)
+        }
+        // Subtle dynamic FOV surge & strafe camera roll banking
+        val targetFovSurge = (normSpeed * 4.5f) - (if (isAiming) 3f else 0f) + (if (playerUnit.overchargeTimer > 0f) 4f else 0f)
+        fovSurge += (targetFovSurge - fovSurge) * (dt * 8f).coerceAtMost(1f)
+        val targetRoll = (-moveX * 2.2f).coerceIn(-3.0f, 3.0f)
+        cameraRoll += (targetRoll - cameraRoll) * (dt * 10f).coerceAtMost(1f)
 
         if (!inputFrozen) {
             timeRemaining -= dt
@@ -520,20 +569,59 @@ class ArenaEngine(
             // Passive ultimate charge
             u.ultimateCharge = (u.ultimateCharge + dt * 0.028f).coerceAtMost(1f)
 
-            // Vertical jump physics + Jump Pads
+            // Coyote time + jump buffer + gravity physics + landing dip & dust burst
+            val grounded = u.y <= 0.04f && u.vy <= 0.01f
+            if (grounded) {
+                u.coyoteTimer = 0.12f
+                if (u.wasAirborne) {
+                    u.wasAirborne = false
+                    spawnBurst(u.x, 0.12f, u.z, 0xFFE2E8F0L, 6, speed = 4.2f, size = 0.15f)
+                    if (u.isPlayer) {
+                        cameraDip = -0.36f
+                        addShake(0.12f)
+                    }
+                }
+            } else {
+                u.coyoteTimer = (u.coyoteTimer - dt).coerceAtLeast(0f)
+                u.wasAirborne = true
+            }
+            if (u.jumpBufferTimer > 0f) {
+                u.jumpBufferTimer = (u.jumpBufferTimer - dt).coerceAtLeast(0f)
+                if (u.coyoteTimer > 0f) {
+                    u.vy = 14.2f
+                    u.coyoteTimer = 0f
+                    u.jumpBufferTimer = 0f
+                    u.wasAirborne = true
+                    spawnBurst(u.x, 0.1f, u.z, 0xFFE2E8F0L, 5, speed = 3.5f, size = 0.13f)
+                    if (u.isPlayer) audio.playJump()
+                }
+            }
             if (u.y > 0f || u.vy > 0f) {
                 u.y += u.vy * dt
-                u.vy -= 30f * dt
+                u.vy -= 31.5f * dt
                 if (u.y <= 0f) {
                     u.y = 0f
                     u.vy = 0f
                 }
             }
             for (pad in FraggoData.JUMP_PADS) {
-                if (hypot(u.x - pad.x, u.z - pad.z) < pad.radius && u.y <= 0.25f) {
-                    u.vy = 18.5f
-                    if (u.isPlayer) audio.playJump()
+                if (hypot(u.x - pad.x, u.z - pad.z) < pad.radius && u.y <= 0.25f && u.vy <= 1.0f) {
+                    u.vy = 19.8f
+                    u.wasAirborne = true
+                    spawnBurst(pad.x, 0.25f, pad.z, 0xFF22D3EEL, 10, speed = 6.5f, size = 0.18f)
+                    if (u.isPlayer) {
+                        audio.playJump()
+                        addShake(0.20f)
+                    }
                 }
+            }
+
+            // Damped knockback momentum transfer
+            if (abs(u.knockVx) > 0.05f || abs(u.knockVz) > 0.05f) {
+                moveWithCollision(u, u.knockVx * dt, u.knockVz * dt)
+                val kd = (1f - dt * 7.5f).coerceIn(0f, 1f)
+                u.knockVx *= kd
+                u.knockVz *= kd
             }
 
             if (u.isPlayer) {
@@ -542,6 +630,8 @@ class ArenaEngine(
                 updateAiControl(u, dt)
             }
         }
+        // Soft elastic body separation so characters have solid physical presence
+        resolveUnitSeparation()
 
         // Structures flash
         structures.forEach { it.hurtFlash = (it.hurtFlash - dt * 4f).coerceAtLeast(0f) }
@@ -578,11 +668,18 @@ class ArenaEngine(
             }
             val nx = p.x + p.vx * dt
             val nz = p.z + p.vz * dt
-            if (isPointBlocked(nx, nz, 0.3f)) {
+            p.vy -= p.gravity * dt
+            p.y += p.vy * dt
+            val hitGround = p.y <= 0.14f
+            if (isPointBlocked(nx, nz, 0.3f) || hitGround) {
+                val impactY = maxOf(0.2f, p.y)
                 if (p.splashRadius > 0f) {
-                    waves.add(ArenaWave(p.x, p.z, p.colorHex, p.splashRadius, 0.3f, 0.3f))
+                    waves.add(ArenaWave(p.x, p.z, p.colorHex, p.splashRadius, 0.32f, 0.32f))
+                    spawnBurst(p.x, impactY, p.z, p.colorHex, 10, speed = 8.5f, size = 0.20f)
                     val owner = units.firstOrNull { it.id == p.ownerId }
                     if (owner != null) damageArea(owner, p.x, p.z, p.splashRadius, p.damage, p.colorHex)
+                } else {
+                    spawnBurst(p.x, impactY, p.z, p.colorHex, 5, speed = 5.5f, size = 0.14f)
                 }
                 projIter.remove()
                 continue
@@ -592,7 +689,7 @@ class ArenaEngine(
             var hit = false
             for (u in units) {
                 if (u.team == p.team || !u.alive) continue
-                if (hypot(u.x - p.x, u.z - p.z) < 1.35f) {
+                if (hypot(u.x - p.x, u.z - p.z) < 1.35f && abs(p.y - (u.y + 1.35f)) < 2.2f) {
                     val owner = units.firstOrNull { it.id == p.ownerId }
                     if (owner != null) {
                         if (p.splashRadius > 0f) {
@@ -650,9 +747,18 @@ class ArenaEngine(
             val fwdZ = -cos(u.yaw)
             val rightX = cos(u.yaw)
             val rightZ = sin(u.yaw)
-            val vx = (fwdX * moveY + rightX * moveX) * spd
-            val vz = (fwdZ * moveY + rightZ * moveX) * spd
-            moveWithCollision(u, vx * dt, vz * dt)
+            val targetVx = (fwdX * moveY + rightX * moveX) * spd
+            val targetVz = (fwdZ * moveY + rightZ * moveX) * spd
+            // Weighty GTA-style ground acceleration vs smooth air control
+            val isGrounded = u.y <= 0.05f
+            val accel = if (isGrounded) (if (hypot(moveX, moveY) > 0.05f) 13.5f else 10.5f) else 4.2f
+            val blend = (dt * accel).coerceIn(0f, 1f)
+            u.vx += (targetVx - u.vx) * blend
+            u.vz += (targetVz - u.vz) * blend
+            moveWithCollision(u, u.vx * dt, u.vz * dt)
+        } else {
+            u.vx *= 0.8f
+            u.vz *= 0.8f
         }
 
         // Target lock detection for crosshair & auto-fire
@@ -746,18 +852,24 @@ class ArenaEngine(
         val dirZ = -cos(shotYaw)
 
         if (u.hero.projectileSpeed > 0f) {
+            val flightTime = (u.hero.range / u.hero.projectileSpeed).coerceIn(0.35f, 1.8f)
+            val grav = 4.2f
             projectiles.add(
                 ArenaProjectile(
                     team = u.team,
                     ownerId = u.id,
-                    x = u.x + dirX * 1.1f,
-                    z = u.z + dirZ * 1.1f,
+                    x = u.x + dirX * 1.15f,
+                    y = u.y + 1.48f,
+                    z = u.z + dirZ * 1.15f,
                     vx = dirX * u.hero.projectileSpeed,
+                    vy = (grav * flightTime * 0.34f).coerceIn(0.6f, 2.2f),
                     vz = dirZ * u.hero.projectileSpeed,
                     damage = (u.damage * damageMult).roundToInt(),
                     splashRadius = u.hero.splashRadius,
                     colorHex = u.hero.accentColor,
-                    life = u.hero.range / u.hero.projectileSpeed,
+                    life = flightTime,
+                    lifeInit = flightTime,
+                    gravity = grav,
                 )
             )
         } else {
@@ -861,7 +973,14 @@ class ArenaEngine(
     private fun damageArea(owner: ArenaUnit, cx: Float, cz: Float, radius: Float, dmg: Int, colorHex: Long) {
         units.forEach { target ->
             if (target.team == owner.team || !target.alive) return@forEach
-            if (hypot(target.x - cx, target.z - cz) <= radius) {
+            val d = hypot(target.x - cx, target.z - cz)
+            if (d <= radius) {
+                val push = (1f - d / radius.coerceAtLeast(1f)) * 16f + 6f
+                val nx = if (d > 0.05f) (target.x - cx) / d else sin(owner.yaw)
+                val nz = if (d > 0.05f) (target.z - cz) / d else -cos(owner.yaw)
+                target.knockVx += nx * push
+                target.knockVz += nz * push
+                if (target.y <= 0.1f) target.vy = maxOf(target.vy, 5.2f)
                 applyUnitDamage(owner, target, dmg, crit = false)
             }
         }
@@ -912,11 +1031,17 @@ class ArenaEngine(
             victim.hp = 0
             victim.alive = false
             victim.deaths++
-            victim.respawnTimer = if (isDuel) 2.5f else 5.0f
+            val rDur = if (isDuel) 2.5f else 5.0f
+            victim.respawnTimer = rDur
+            victim.respawnDuration = rDur
+            if (victim.isPlayer) {
+                lastKillerName = attacker.hero.name
+                lastKillerHeroId = attacker.hero.id
+            }
             attacker.kills++
             attacker.ultimateCharge = (attacker.ultimateCharge + 0.18f).coerceAtMost(1f)
-            spawnBurst(victim.x, victim.y + 1.5f, victim.z, if (victim.team == Team.BLUE) 0xFF38BDF8L else 0xFFFB7185L, 14, speed = 10.5f, size = 0.26f)
-            waves.add(ArenaWave(victim.x, victim.z, if (victim.team == Team.BLUE) 0xFF38BDF8L else 0xFFFB7185L, 6.2f, 0.36f, 0.36f))
+            spawnBurst(victim.x, victim.y + 1.5f, victim.z, if (victim.team == Team.BLUE) 0xFF38BDF8L else 0xFFFB7185L, 18, speed = 11.5f, size = 0.25f)
+            waves.add(ArenaWave(victim.x, victim.z, if (victim.team == Team.BLUE) 0xFF38BDF8L else 0xFFFB7185L, 6.8f, 0.40f, 0.40f))
             if (attacker.team == Team.BLUE) {
                 blueKills++
                 blueScore += FraggoData.SCORE_ELIM
@@ -994,11 +1119,32 @@ class ArenaEngine(
         u.hp = u.maxHp
         u.ammo = u.hero.magSize
         u.reloadTimer = 0f
+        u.fireCooldown = 0f
+        u.abilityCooldown = 0f
+        u.hurtFlash = 0f
+        u.muzzleFlash = 0f
+        u.vx = 0f
+        u.vz = 0f
+        u.knockVx = 0f
+        u.knockVz = 0f
+        u.coyoteTimer = 0.12f
+        u.jumpBufferTimer = 0f
+        u.wasAirborne = false
         u.x = (Random.nextFloat() - 0.5f) * 14f
         u.z = if (u.team == Team.BLUE) 32f else -32f
         u.yaw = if (u.team == Team.BLUE) 0f else PI.toFloat()
         u.y = 0f
         u.vy = 0f
+        if (u.isPlayer) {
+            cameraPitch = 0f
+            cameraRoll = 0f
+            cameraDip = 0f
+            fovSurge = 0f
+            lookVelYaw = 0f
+            lookVelPitch = 0f
+            lastKillerName = ""
+            lastKillerHeroId = ""
+        }
     }
 
     private fun checkCrosshairTarget(u: ArenaUnit): Boolean {
@@ -1033,12 +1179,71 @@ class ArenaEngine(
         return true
     }
 
-    private fun moveWithCollision(u: ArenaUnit, dx: Float, dz: Float) {
+    private fun applySoftAimAssist(u: ArenaUnit, dt: Float) {
+        if (!u.alive || inputFrozen) return
+        val maxPullAngle = if (isAiming) 0.11f else 0.08f
+        var bestDiff = maxPullAngle
+        var targetDiff = 0f
+        var found = false
+        for (e in units) {
+            if (e.team == u.team || !e.alive) continue
+            val d = hypot(e.x - u.x, e.z - u.z)
+            if (d > u.hero.range * 0.9f || d < 2.5f) continue
+            if (!hasLineOfSight(u.x, u.z, e.x, e.z)) continue
+            val ang = atan2(e.x - u.x, -(e.z - u.z))
+            var diff = ang - u.yaw
+            while (diff > PI) diff -= (2f * PI.toFloat())
+            while (diff < -PI) diff += (2f * PI.toFloat())
+            if (abs(diff) < bestDiff) {
+                bestDiff = abs(diff)
+                targetDiff = diff
+                found = true
+            }
+        }
+        if (found) {
+            val strength = if (firing || isAiming) 5.5f else 2.2f
+            u.yaw += targetDiff * (dt * strength).coerceAtMost(0.35f)
+        }
+    }
+
+    private fun resolveUnitSeparation() {
+        val minDist = 1.65f
+        for (i in units.indices) {
+            val a = units[i]
+            if (!a.alive) continue
+            for (j in i + 1 until units.size) {
+                val b = units[j]
+                if (!b.alive) continue
+                val dx = b.x - a.x
+                val dz = b.z - a.z
+                val dist = hypot(dx, dz)
+                if (dist > 0.01f && dist < minDist) {
+                    val push = (minDist - dist) * 0.5f
+                    val nx = dx / dist
+                    val nz = dz / dist
+                    moveWithCollision(a, -nx * push, -nz * push, dampVelocity = false)
+                    moveWithCollision(b, nx * push, nz * push, dampVelocity = false)
+                }
+            }
+        }
+    }
+
+    private fun moveWithCollision(u: ArenaUnit, dx: Float, dz: Float, dampVelocity: Boolean = true) {
         val r = 0.85f
         val tryX = (u.x + dx).coerceIn(-FraggoData.ARENA_HALF_W + 1.5f, FraggoData.ARENA_HALF_W - 1.5f)
-        if (!isPointBlocked(tryX, u.z, r)) u.x = tryX
+        if (!isPointBlocked(tryX, u.z, r)) {
+            u.x = tryX
+        } else if (dampVelocity && dx != 0f) {
+            u.vx = 0f
+            u.knockVx *= 0.25f
+        }
         val tryZ = (u.z + dz).coerceIn(-FraggoData.ARENA_HALF_L + 1.5f, FraggoData.ARENA_HALF_L - 1.5f)
-        if (!isPointBlocked(u.x, tryZ, r)) u.z = tryZ
+        if (!isPointBlocked(u.x, tryZ, r)) {
+            u.z = tryZ
+        } else if (dampVelocity && dz != 0f) {
+            u.vz = 0f
+            u.knockVz *= 0.25f
+        }
     }
 
     private fun isPointBlocked(x: Float, z: Float, pad: Float): Boolean {
@@ -1124,6 +1329,9 @@ class ArenaEngine(
             scopeType = u.hero.scopeType,
             isAiming = isAiming,
             respawnSeconds = if (u.alive) 0 else ceil(u.respawnTimer).toInt(),
+            respawnProgress = if (u.alive) 1f else (1f - u.respawnTimer / u.respawnDuration.coerceAtLeast(0.1f)).coerceIn(0f, 1f),
+            lastKillerName = lastKillerName,
+            lastKillerHeroId = lastKillerHeroId,
             bannerText = bannerText,
             bannerSub = bannerSub,
             bannerColorHex = bannerColorHex,

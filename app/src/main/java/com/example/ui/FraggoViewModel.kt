@@ -40,6 +40,8 @@ data class FraggoUiState(
     val chestReveal: ChestRewardRoll? = null,
     val toast: ToastMessage? = null,
     val nowMs: Long = System.currentTimeMillis(),
+    val lastSavedAtMs: Long = 0L,
+    val matchHistory: List<MatchHistoryRecord> = emptyList(),
     // Modals
     val showMissions: Boolean = false,
     val missionSubTab: String = "daily",
@@ -72,6 +74,8 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
         FraggoUiState(
             profile = repo.loadProfile(),
             lobby = repo.loadLobby(),
+            lastSavedAtMs = repo.lastSavedAtMs,
+            matchHistory = repo.loadMatchHistory(15),
         )
     )
     val state: StateFlow<FraggoUiState> = _state.asStateFlow()
@@ -126,14 +130,41 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
             gems = profile.gems.coerceAtLeast(0),
             trophies = profile.trophies.coerceAtLeast(0),
         )
-        repo.saveProfile(safe)
-        _state.update { it.copy(profile = safe) }
+        val ts = repo.saveProfile(safe)
+        _state.update { it.copy(profile = safe, lastSavedAtMs = ts) }
     }
 
     private fun saveLobby(lobby: LobbyState) = synchronized(stateLock) {
-        repo.saveLobby(lobby)
+        val ts = repo.saveLobby(lobby)
         audio.muted = lobby.muted
-        _state.update { it.copy(lobby = lobby) }
+        _state.update { it.copy(lobby = lobby, lastSavedAtMs = ts) }
+    }
+
+    fun saveGameNow() {
+        val s = _state.value
+        val ts = repo.saveSnapshotNow(s.profile, s.lobby)
+        _state.update { it.copy(lastSavedAtMs = ts) }
+        audio.playUiClick()
+        showToast("Progress saved to device!")
+    }
+
+    fun resetAllProgress() {
+        val ts = repo.resetAllProgress()
+        val freshProfile = repo.loadProfile()
+        val freshLobby = repo.loadLobby()
+        audio.muted = freshLobby.muted
+        _state.update {
+            it.copy(
+                profile = freshProfile,
+                lobby = freshLobby,
+                lastSavedAtMs = ts,
+                matchHistory = emptyList(),
+                duelRoom = null,
+                showSettings = false,
+            )
+        }
+        audio.playSwitch()
+        showToast("Local save data reset.")
     }
 
     fun setNavTab(tab: LobbyNavTab) {
@@ -846,10 +877,28 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
             )
         )
 
+        val matchCfg = s.activeMatch
+        val historyEntry = MatchHistoryRecord(
+            mode = (matchCfg?.mode ?: s.selectedMode).label,
+            heroId = matchCfg?.playerHeroId ?: s.lobby.selectedHeroId,
+            victory = result.victory,
+            blueScore = result.blueScore,
+            redScore = result.redScore,
+            kills = result.playerKills,
+            deaths = result.playerDeaths,
+            damage = result.playerDamage,
+            coinsEarned = result.rewardCoins,
+            gemsEarned = result.rewardGems,
+            trophiesDelta = result.rewardTrophies,
+            playedAtMs = System.currentTimeMillis(),
+        )
+        repo.recordMatchHistory(historyEntry)
+
         _state.update {
             it.copy(
                 phase = if (result.victory) GamePhase.VICTORY else GamePhase.DEFEAT,
                 lastResult = result.copy(chestEarned = gotChest),
+                matchHistory = (listOf(historyEntry) + it.matchHistory).take(15),
             )
         }
         if (result.victory) audio.playUltimate() else audio.playExplosion()

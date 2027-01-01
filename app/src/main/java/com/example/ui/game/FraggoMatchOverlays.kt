@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -19,12 +21,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -351,12 +355,14 @@ fun MatchResultOverlay(
     onPlayAgain: () -> Unit,
     onLobby: () -> Unit,
 ) {
-    val accent = if (result.victory) FragAmber else FragRose
+    val isWin = result.victory
+    val accent = if (isWin) FragAmber else FragRose
+    val secondaryAccent = if (isWin) FragCyan else FragOrange
     val hero = FraggoData.heroById(mvpHeroId)
     val grade = when {
-        result.victory && result.playerKills >= 6 -> "S+"
-        result.victory && result.playerKills >= 4 -> "S"
-        result.victory -> "A"
+        isWin && result.playerKills >= 6 -> "S+"
+        isWin && result.playerKills >= 4 -> "S"
+        isWin -> "A"
         result.playerKills >= 3 -> "B"
         else -> "C"
     }
@@ -365,154 +371,234 @@ fun MatchResultOverlay(
         "S" -> FragCyan
         "A" -> FragEmerald
         "B" -> FragSky
-        else -> Color(0xFF94A3B8)
+        else -> FragRose
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xDE020617))
-            .padding(16.dp),
+            .background(
+                Brush.radialGradient(
+                    colors = if (isWin) {
+                        listOf(Color(0xD811316E), Color(0xE80A193B), Color(0xF2040C20))
+                    } else {
+                        listOf(Color(0xDC6B0A24), Color(0xE8320619), Color(0xF4140410))
+                    }
+                )
+            )
+            .padding(14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 540.dp)
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            if (result.victory) Color(0xFF172554) else Color(0xFF450A0A),
-                            FragNavyDeep,
-                            FragOutline,
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Slanted FRAG Pro Shooter Broadcast Header Ribbon protruding above card
+            Box(
+                modifier = Modifier
+                    .graphicsLayer { rotationZ = -2.2f }
+                    .shadow(18.dp, RoundedCornerShape(14.dp), ambientColor = accent, spotColor = accent)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            if (isWin) {
+                                listOf(FragOrangeDeep, FragAmber, Color(0xFFFFEC73), FragAmber, FragOrangeDeep)
+                            } else {
+                                listOf(Color(0xFF7F1D1D), FragCrimson, FragRose, FragCrimson, Color(0xFF7F1D1D))
+                            }
                         )
                     )
-                )
-                .border(3.5.dp, accent, RoundedCornerShape(24.dp))
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .border(3.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 32.dp, vertical = 6.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box {
-                        Image(
-                            painter = painterResource(hero.portraitRes),
-                            contentDescription = hero.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(2.5.dp, accent, RoundedCornerShape(14.dp)),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(accent)
-                                .padding(horizontal = 4.dp),
-                        ) {
-                            Text("MVP", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 8.sp, color = FragOutline)
-                        }
-                    }
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(
-                                imageVector = if (result.victory) Icons.Filled.EmojiEvents else Icons.Filled.Shield,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(28.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isWin) Icons.Filled.EmojiEvents else Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = if (isWin) FragOutline else FragAmber,
+                        modifier = Modifier.size(30.dp),
+                    )
+                    Text(
+                        text = if (isWin) "VICTORY!" else "DEFEAT",
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 36.sp,
+                        letterSpacing = 2.sp,
+                        color = if (isWin) FragOutline else Color.White,
+                        lineHeight = 34.sp,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Main broadcast result card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(16.dp, RoundedCornerShape(24.dp), ambientColor = accent, spotColor = accent)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                if (isWin) Color(0xFF15346F) else Color(0xFF4A0E20),
+                                FragNavyDeep,
+                                FragOutline,
                             )
+                        )
+                    )
+                    .border(3.dp, accent, RoundedCornerShape(24.dp))
+                    .padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box {
+                            Image(
+                                painter = painterResource(hero.portraitRes),
+                                contentDescription = hero.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(2.5.dp, accent, RoundedCornerShape(14.dp)),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(accent)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    text = if (isWin) "MVP" else "BEST",
+                                    fontFamily = DisplayFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 8.sp,
+                                    color = FragOutline,
+                                )
+                            }
+                        }
+                        Column {
                             Text(
-                                text = if (result.victory) "VICTORY!" else "DEFEAT",
+                                text = hero.name.uppercase(),
                                 fontFamily = DisplayFont,
                                 fontWeight = FontWeight.Black,
                                 fontStyle = FontStyle.Italic,
-                                fontSize = 34.sp,
-                                color = accent,
-                                lineHeight = 32.sp,
+                                fontSize = 22.sp,
+                                color = Color.White,
+                                lineHeight = 22.sp,
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(secondaryAccent.copy(alpha = 0.22f))
+                                        .border(1.dp, secondaryAccent.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = "FINAL  ${result.blueScore} – ${result.redScore}",
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 11.sp,
+                                        color = secondaryAccent,
+                                    )
+                                }
+                                Text(
+                                    text = if (isWin) "ARENA DOMINATED" else "REMATCH READY",
+                                    fontFamily = BodyFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    color = Color(0xFFCBD5E1),
+                                )
+                            }
                         }
-                        Text(
-                            text = "${hero.name.uppercase()} · ${result.blueScore} – ${result.redScore}",
-                            fontFamily = BodyFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = Color(0xFFCBD5E1),
-                        )
+                    }
+                    // Combat Grade Medal
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                Brush.verticalGradient(listOf(gradeColor.copy(alpha = 0.28f), FragOutline))
+                            )
+                            .border(2.5.dp, gradeColor, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("GRADE", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 9.sp, color = Color(0xFFCBD5E1), lineHeight = 9.sp)
+                        Text(grade, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 26.sp, color = gradeColor, lineHeight = 26.sp)
                     }
                 }
-                // Combat Grade Badge
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(FragOutline)
-                        .border(2.5.dp, gradeColor, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+
+                // Stats Strip
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("GRADE", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 9.sp, color = Color(0xFF94A3B8), lineHeight = 9.sp)
-                    Text(grade, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 26.sp, color = gradeColor, lineHeight = 26.sp)
+                    ResultStatChip("SCORE", "${result.blueScore} – ${result.redScore}", FragSky, Modifier.weight(1f))
+                    ResultStatChip("ELIMS", "${result.playerKills} / ${result.playerDeaths}D", FragAmber, Modifier.weight(1f))
+                    ResultStatChip("BUNKERS", "${result.bunkersDestroyed}", FragEmerald, Modifier.weight(1f))
+                    ResultStatChip("DAMAGE", "${result.playerDamage}", FragFuchsia, Modifier.weight(1f))
                 }
-            }
 
-            // Stats Strip
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ResultStatChip("SCORE", "${result.blueScore} – ${result.redScore}", FragSky, Modifier.weight(1f))
-                ResultStatChip("ELIMS", "${result.playerKills} / ${result.playerDeaths}D", FragAmber, Modifier.weight(1f))
-                ResultStatChip("BUNKERS", "${result.bunkersDestroyed}", FragEmerald, Modifier.weight(1f))
-                ResultStatChip("DAMAGE", "${result.playerDamage}", FragFuchsia, Modifier.weight(1f))
-            }
-
-            // Rewards Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(FragOutline.copy(alpha = 0.88f))
-                    .border(1.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RewardBadge("+${result.rewardCoins}", "COINS", FragAmber)
-                RewardBadge("+${result.rewardGems}", "GEMS", FragFuchsia)
-                RewardBadge("+${result.rewardXp}", "XP", FragSky)
-                val trPrefix = if (result.rewardTrophies >= 0) "+" else ""
-                RewardBadge("$trPrefix${result.rewardTrophies}", "TROPHY", if (result.rewardTrophies >= 0) FragEmerald else FragRose)
-                RewardBadge("+${result.giftsEarned}", "GIFTS", FragPink)
-                result.chestEarned?.let { tier ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        ChestGraphic(tier, size = 32.dp)
-                        Text(tier.title.uppercase(), fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 8.sp, color = FragAmber)
+                // Rewards Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(FragOutline.copy(alpha = 0.90f))
+                        .border(1.5.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RewardBadge("+${result.rewardCoins}", "COINS", FragAmber)
+                    RewardBadge("+${result.rewardGems}", "GEMS", FragFuchsia)
+                    RewardBadge("+${result.rewardXp}", "XP", FragSky)
+                    val trPrefix = if (result.rewardTrophies >= 0) "+" else ""
+                    RewardBadge("$trPrefix${result.rewardTrophies}", "TROPHY", if (result.rewardTrophies >= 0) FragEmerald else FragRose)
+                    RewardBadge("+${result.giftsEarned}", "GIFTS", FragPink)
+                    result.chestEarned?.let { tier ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ChestGraphic(tier, size = 32.dp)
+                            Text(tier.title.uppercase(), fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 8.sp, color = FragAmber)
+                        }
                     }
                 }
-            }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FragButton(
-                    text = "Play Again",
-                    icon = Icons.Filled.PlayArrow,
-                    gradient = Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep)),
-                    textColor = FragOutline,
-                    modifier = Modifier.weight(1f).testTag("play_again_button"),
-                    onClick = onPlayAgain,
-                )
-                FragButton(
-                    text = "Lobby",
-                    icon = Icons.Filled.Home,
-                    gradient = Brush.verticalGradient(listOf(FragSky, FragBlueDeep)),
-                    modifier = Modifier.weight(1f).testTag("result_lobby_button"),
-                    onClick = onLobby,
-                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FragButton(
+                        text = if (isWin) "Play Again" else "Rematch",
+                        icon = Icons.Filled.PlayArrow,
+                        gradient = Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep)),
+                        textColor = FragOutline,
+                        modifier = Modifier.weight(1f).testTag("play_again_button"),
+                        onClick = onPlayAgain,
+                    )
+                    FragButton(
+                        text = "Lobby",
+                        icon = Icons.Filled.Home,
+                        gradient = Brush.verticalGradient(listOf(FragSky, FragBlueDeep)),
+                        modifier = Modifier.weight(1f).testTag("result_lobby_button"),
+                        onClick = onLobby,
+                    )
+                }
             }
         }
     }

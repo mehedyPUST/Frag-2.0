@@ -60,6 +60,7 @@ import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private fun formatMatchClock(sec: Float): String {
@@ -163,6 +164,17 @@ fun FraggoMatchScreen(
     var joystickThumb by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
 
+    // Prevent stuck movement/firing when paused, eliminated, finished, or restarted
+    val isPlayerEliminated = hud.respawnSeconds > 0
+    LaunchedEffect(engine, isPlaying, isPlayerEliminated) {
+        if (!isPlaying || isPlayerEliminated) {
+            engine.moveX = 0f
+            engine.moveY = 0f
+            engine.firing = false
+            joystickThumb = Offset.Zero
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize().background(FragNavyDeep)) {
         // 1. Live GPU-accelerated OpenGL ES 3D Solaris Arena!
         ArenaGLView(
@@ -185,10 +197,10 @@ fun FraggoMatchScreen(
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == pointerId } ?: break
                             if (!change.pressed) break
-                            if (change.isConsumed) continue
                             val delta = change.position - prev
                             prev = change.position
-                            if (delta.x != 0f || delta.y != 0f) {
+                            if (!change.isConsumed && (delta.x != 0f || delta.y != 0f)) {
+                                change.consume()
                                 engine.addLookDelta(delta.x, delta.y)
                             }
                         }
@@ -479,40 +491,107 @@ fun FraggoMatchScreen(
                 }
             }
 
-            // ---------- Animated Esports Banner (Elim / Multi-Kill / Ability / Mode) ----------
+            // ---------- Animated FRAG-Style Esports Banner (Elim / Multi-Kill / Ability / Mode) ----------
             AnimatedVisibility(
                 visible = hud.bannerText.isNotEmpty(),
-                enter = scaleIn(initialScale = 0.72f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) + fadeIn(tween(120)),
-                exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(180)),
+                enter = scaleIn(
+                    initialScale = 0.68f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                ) + fadeIn(tween(110)),
+                exit = scaleOut(targetScale = 0.86f) + fadeOut(tween(180)),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 50.dp),
+                    .padding(top = 48.dp),
             ) {
-                Column(
+                val bColor = Color(hud.bannerColorHex)
+                Box(
                     modifier = Modifier
-                        .shadow(8.dp, RoundedCornerShape(12.dp), ambientColor = Color(hud.bannerColorHex))
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.horizontalGradient(listOf(FragOutline.copy(alpha = 0.92f), Color(0xEE172554), FragOutline.copy(alpha = 0.92f))))
-                        .border(2.5.dp, Color(hud.bannerColorHex), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 18.dp, vertical = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .graphicsLayer { rotationZ = -2.2f }
+                        .shadow(14.dp, RoundedCornerShape(10.dp), ambientColor = bColor, spotColor = bColor),
                 ) {
-                    Text(
-                        text = hud.bannerText,
-                        fontFamily = DisplayFont,
-                        fontWeight = FontWeight.Black,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 22.sp,
-                        color = Color(hud.bannerColorHex),
-                        lineHeight = 22.sp,
-                    )
-                    if (hud.bannerSub.isNotEmpty()) {
-                        Text(
-                            text = hud.bannerSub.uppercase(),
-                            fontFamily = BodyFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            color = Color.White,
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        FragNavyDeep.copy(alpha = 0.94f),
+                                        bColor.copy(alpha = 0.28f),
+                                        FragNavyDeep.copy(alpha = 0.94f),
+                                    )
+                                )
+                            )
+                            .border(2.5.dp, bColor, RoundedCornerShape(10.dp)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Left diagonal accent slash bar
+                        Box(
+                            modifier = Modifier
+                                .width(10.dp)
+                                .height(46.dp)
+                                .background(
+                                    Brush.verticalGradient(listOf(bColor, Color.White.copy(alpha = 0.9f), bColor))
+                                ),
+                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (hud.multiKillStreak >= 2) Icons.Filled.Whatshot else Icons.Filled.Bolt,
+                                    contentDescription = null,
+                                    tint = bColor,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = hud.bannerText.uppercase(),
+                                    fontFamily = DisplayFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 23.sp,
+                                    letterSpacing = 1.sp,
+                                    color = Color.White,
+                                    lineHeight = 23.sp,
+                                )
+                                if (hud.multiKillStreak >= 2) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(bColor)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    ) {
+                                        Text(
+                                            text = "x${hud.multiKillStreak}",
+                                            fontFamily = DisplayFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontStyle = FontStyle.Italic,
+                                            fontSize = 11.sp,
+                                            color = FragOutline,
+                                        )
+                                    }
+                                }
+                            }
+                            if (hud.bannerSub.isNotEmpty()) {
+                                Text(
+                                    text = hud.bannerSub.uppercase(),
+                                    fontFamily = BodyFont,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.8.sp,
+                                    color = bColor,
+                                )
+                            }
+                        }
+                        // Right accent cap
+                        Box(
+                            modifier = Modifier
+                                .width(6.dp)
+                                .height(46.dp)
+                                .background(bColor.copy(alpha = 0.85f)),
                         )
                     }
                 }
@@ -558,18 +637,31 @@ fun FraggoMatchScreen(
                 }
             }
 
-            // ---------- BOTTOM-LEFT: Analog Movement Joystick ----------
+            // ---------- BOTTOM-LEFT: Smooth Precision Analog Joystick ----------
+            val joyActive = hypot(joystickThumb.x, joystickThumb.y) > 4f
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 6.dp, bottom = 6.dp)
-                    .size(126.dp)
+                    .size(138.dp)
                     .clip(CircleShape)
-                    .background(FragOutline.copy(alpha = 0.45f))
-                    .border(2.5.dp, FragSky.copy(alpha = 0.5f), CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                if (joyActive) FragCyan.copy(alpha = 0.22f) else Color.Transparent,
+                                FragNavyDeep.copy(alpha = 0.48f),
+                            )
+                        )
+                    )
+                    .border(
+                        width = if (joyActive) 3.dp else 2.dp,
+                        color = if (joyActive) FragCyan.copy(alpha = 0.9f) else FragSky.copy(alpha = 0.48f),
+                        shape = CircleShape,
+                    )
                     .pointerInput(engine) {
-                        val maxRadius = size.width * 0.36f
+                        val maxRadius = size.width * 0.35f
                         val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                        val deadzone = 0.08f
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = true)
                             val pid = down.id
@@ -581,8 +673,20 @@ fun FraggoMatchScreen(
                                 val cx = dx * scale
                                 val cy = dy * scale
                                 joystickThumb = Offset(cx, cy)
-                                engine.moveX = (cx / maxRadius).coerceIn(-1f, 1f)
-                                engine.moveY = (-cy / maxRadius).coerceIn(-1f, 1f)
+
+                                val rawMag = (dist / maxRadius).coerceIn(0f, 1f)
+                                if (rawMag <= deadzone || dist <= 0.001f) {
+                                    engine.moveX = 0f
+                                    engine.moveY = 0f
+                                } else {
+                                    // Smooth progressive curve: micro-walk control near center, full sprint at rim
+                                    val norm = ((rawMag - deadzone) / (1f - deadzone)).coerceIn(0f, 1f)
+                                    val curved = norm.pow(1.32f)
+                                    val nx = dx / dist
+                                    val ny = dy / dist
+                                    engine.moveX = (nx * curved).coerceIn(-1f, 1f)
+                                    engine.moveY = (-ny * curved).coerceIn(-1f, 1f)
+                                }
                             }
                             update(down.position)
                             while (true) {
@@ -599,21 +703,45 @@ fun FraggoMatchScreen(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                // Inner directional ticks
+                // Inner directional rings & crosshair ticks
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val c = Offset(size.width * 0.5f, size.height * 0.5f)
-                    drawCircle(FragSky.copy(alpha = 0.18f), radius = size.width * 0.22f, center = c, style = Stroke(2f))
+                    val innerR = size.width * 0.22f
+                    drawCircle(
+                        color = if (joyActive) FragCyan.copy(alpha = 0.34f) else FragSky.copy(alpha = 0.18f),
+                        radius = innerR,
+                        center = c,
+                        style = Stroke(2.2f),
+                    )
+                    // 4 subtle cardinal arrows
+                    val arrowDist = size.width * 0.40f
+                    val tickCol = if (joyActive) FragCyan.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.26f)
+                    drawCircle(tickCol, radius = 3.5f, center = Offset(c.x, c.y - arrowDist))
+                    drawCircle(tickCol, radius = 3.5f, center = Offset(c.x, c.y + arrowDist))
+                    drawCircle(tickCol, radius = 3.5f, center = Offset(c.x - arrowDist, c.y))
+                    drawCircle(tickCol, radius = 3.5f, center = Offset(c.x + arrowDist, c.y))
                 }
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(joystickThumb.x.roundToInt(), joystickThumb.y.roundToInt()) }
-                        .size(48.dp)
+                        .size(52.dp)
+                        .shadow(if (joyActive) 10.dp else 4.dp, CircleShape, ambientColor = FragCyan, spotColor = FragCyan)
                         .clip(CircleShape)
-                        .background(Brush.radialGradient(listOf(FragSky, FragBlueDeep)))
-                        .border(2.5.dp, Color.White, CircleShape),
+                        .background(
+                            Brush.radialGradient(
+                                if (joyActive) listOf(Color.White, FragCyan, FragBlueDeep)
+                                else listOf(FragSky, FragBlueDeep)
+                            )
+                        )
+                        .border(if (joyActive) 3.dp else 2.dp, Color.White, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.ControlCamera, contentDescription = "Move Joystick", tint = Color.White, modifier = Modifier.size(22.dp))
+                    Icon(
+                        imageVector = Icons.Filled.ControlCamera,
+                        contentDescription = "Move Joystick",
+                        tint = if (joyActive) FragOutline else Color.White,
+                        modifier = Modifier.size(23.dp),
+                    )
                 }
             }
 
@@ -867,19 +995,238 @@ fun FraggoMatchScreen(
             }
         }
 
-        // 8. Respawn Overlay
+        // 8. FRAG Pro Shooter-Style Eliminated / Defeat Respawn Notification
         if (hud.respawnSeconds > 0 && state.phase == GamePhase.PLAYING) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x99020617)),
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0x990A0F24),
+                                Color(0xCC4A0618),
+                                Color(0xE622020D),
+                            )
+                        )
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("RESPAWNING IN", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = FragSky)
-                    Text("${hud.respawnSeconds}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 64.sp, color = FragAmber)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                ) {
+                    // Slanted bold ELIMINATED! header ribbon
+                    Box(
+                        modifier = Modifier
+                            .graphicsLayer { rotationZ = -2.8f }
+                            .shadow(16.dp, RoundedCornerShape(12.dp), ambientColor = FragCrimson, spotColor = FragCrimson)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.horizontalGradient(listOf(Color(0xFF991B1B), FragCrimson, FragRose, Color(0xFF991B1B)))
+                            )
+                            .border(2.5.dp, FragAmber, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 26.dp, vertical = 6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.Warning, contentDescription = null, tint = FragAmber, modifier = Modifier.size(24.dp))
+                            Text(
+                                text = "ELIMINATED!",
+                                fontFamily = DisplayFont,
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = 30.sp,
+                                letterSpacing = 1.6.sp,
+                                color = Color.White,
+                            )
+                        }
+                    }
+
+                    // Killer card + Circular respawn countdown side-by-side
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(FragNavyDeep.copy(alpha = 0.90f))
+                            .border(2.dp, FragRose.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                    ) {
+                        // Circular animated countdown gauge
+                        Box(
+                            modifier = Modifier.size(84.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val progress = hud.respawnProgress.coerceIn(0f, 1f)
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawArc(
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    startAngle = -90f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    style = Stroke(width = 9f, cap = StrokeCap.Round),
+                                )
+                                drawArc(
+                                    brush = Brush.sweepGradient(listOf(FragCrimson, FragAmber, FragCyan, FragCrimson)),
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * progress,
+                                    useCenter = false,
+                                    style = Stroke(width = 9f, cap = StrokeCap.Round),
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "${hud.respawnSeconds}",
+                                    fontFamily = DisplayFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 38.sp,
+                                    color = FragAmber,
+                                    lineHeight = 36.sp,
+                                )
+                                Text(
+                                    text = "SEC",
+                                    fontFamily = DisplayFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.sp,
+                                    color = FragCyan,
+                                    lineHeight = 9.sp,
+                                )
+                            }
+                        }
+
+                        // Killer info badge
+                        if (hud.lastKillerHeroId.isNotEmpty() || hud.lastKillerName.isNotEmpty()) {
+                            val killerHero = FraggoData.heroById(hud.lastKillerHeroId.ifEmpty { "drcrow" })
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(killerHero.portraitRes),
+                                    contentDescription = hud.lastKillerName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(58.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .border(2.5.dp, FragRose, RoundedCornerShape(14.dp)),
+                                )
+                                Column {
+                                    Text(
+                                        text = "DEFEATED BY",
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        letterSpacing = 1.sp,
+                                        color = FragRose,
+                                    )
+                                    Text(
+                                        text = hud.lastKillerName.ifEmpty { killerHero.name }.uppercase(),
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontStyle = FontStyle.Italic,
+                                        fontSize = 20.sp,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "GET READY TO DROP BACK IN",
+                                        fontFamily = BodyFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.sp,
+                                        color = Color(0xFFCBD5E1),
+                                    )
+                                }
+                            }
+                        } else {
+                            Column {
+                                Text(
+                                    text = "RESPAWNING",
+                                    fontFamily = DisplayFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 20.sp,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = "BACK IN THE ARENA SOON",
+                                    fontFamily = BodyFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    color = FragCyan,
+                                )
+                            }
+                        }
+                    }
+
                     if (!engine.isDuel) {
-                        Text("TAP A LIVE HERO BELOW TO SWITCH", fontFamily = BodyFont, fontSize = 11.sp, color = Color.White)
+                        val liveAllies = hud.squad.filter { it.alive && !it.isControlled }
+                        if (liveAllies.isNotEmpty()) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(FragNavyPanel.copy(alpha = 0.92f))
+                                    .border(1.5.dp, FragCyan.copy(alpha = 0.78f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.SwapHoriz, contentDescription = null, tint = FragAmber, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "SWITCH TO A LIVE HERO",
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        letterSpacing = 0.6.sp,
+                                        color = Color.White,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    liveAllies.forEach { slot ->
+                                        val allyHero = FraggoData.heroById(slot.heroId)
+                                        val hpPct = (slot.hp.toFloat() / slot.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(FragOutline)
+                                                .border(2.dp, FragCyan, RoundedCornerShape(12.dp))
+                                                .clickable { engine.switchHero(slot.heroId) }
+                                                .testTag("respawn_switch_${slot.heroId}"),
+                                        ) {
+                                            Image(
+                                                painter = painterResource(allyHero.portraitRes),
+                                                contentDescription = "Switch to ${allyHero.name}",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                                    .height(5.dp)
+                                                    .background(Color.Black.copy(alpha = 0.8f)),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxHeight()
+                                                        .fillMaxWidth(hpPct)
+                                                        .background(FragEmerald),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
