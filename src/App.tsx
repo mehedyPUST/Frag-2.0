@@ -12,6 +12,8 @@ import {
   Home,
   Lock,
   LogOut,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   Rotate3D,
@@ -19,6 +21,7 @@ import {
   Settings,
   Shield,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Swords,
   Ticket,
@@ -56,12 +59,35 @@ import {
   type FraggoProgress,
   type HeroRoleClass,
 } from './game/roster';
-import { FragCard } from './components/FragCard';
+import { AbilityIconGlyph, FragCard } from './components/FragCard';
 import { FraggoLobby3D, type LobbyCameraPreset, type LobbyPoseMode } from './components/FraggoLobby3D';
+import {
+  FraggoLobbyOverlay,
+  type LobbyMissionDef,
+  type LobbyNavTab,
+} from './components/FraggoLobbyOverlay';
+import {
+  CHEST_META,
+  createChestInEmptySlot,
+  loadLobbyState,
+  rollChestReward,
+  saveLobbyState,
+  type ChestRewardRoll,
+  type ChestTier,
+  type GiftsHuntTier,
+  type LobbyState,
+  type SeasonPassTier,
+  type TrophyMilestone,
+} from './game/lobbyState';
 import { HeroEmblem } from './components/HeroEmblem';
 import { MobileControls } from './components/MobileControls';
+import {
+  requestLandscapeFullscreen,
+  toggleFullscreenLandscape,
+  useMobileEnv,
+} from './hooks/useMobileEnv';
 
-type NavTab = 'home' | 'heroes' | 'battle' | 'shop' | 'clan' | 'profile';
+type NavTab = LobbyNavTab;
 type RoleFilter = 'All' | HeroRoleClass;
 
 function formatClock(sec: number): string {
@@ -114,6 +140,8 @@ export default function App() {
 
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const [roster, setRoster] = useState<FraggoProgress>(() => loadFraggoProgress());
+  const [lobby, setLobby] = useState<LobbyState>(() => loadLobbyState());
+  const [chestReveal, setChestReveal] = useState<ChestRewardRoll | null>(null);
 
   const [navTab, setNavTab] = useState<NavTab>('home');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('All');
@@ -132,6 +160,9 @@ export default function App() {
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState('');
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const [dismissRotatePrompt, setDismissRotatePrompt] = useState(false);
+  const mobileEnv = useMobileEnv();
+  const { useMobileHud, isPortraitPhone, isFullscreen } = mobileEnv;
 
   const showToast = (text: string) => {
     const id = performance.now();
@@ -144,6 +175,30 @@ export default function App() {
   const updateRoster = (next: FraggoProgress) => {
     setRoster(next);
     saveFraggoProgress(next);
+  };
+
+  const updateLobby = (next: LobbyState) => {
+    setLobby(next);
+    saveLobbyState(next);
+  };
+
+  const applyChestReward = (roll: ChestRewardRoll, baseLobby: LobbyState, baseProfile: PlayerProfile) => {
+    const nextCards = { ...baseLobby.heroCards };
+    for (const c of roll.cards) {
+      nextCards[c.heroId] = (nextCards[c.heroId] ?? 0) + c.amount;
+    }
+    engineRef.current?.setProfile({
+      ...baseProfile,
+      coins: baseProfile.coins + roll.coins,
+      gems: baseProfile.gems + roll.gems,
+    });
+    updateLobby({
+      ...baseLobby,
+      gifts: baseLobby.gifts + roll.gifts,
+      heroCards: nextCards,
+    });
+    setChestReveal(roll);
+    engineRef.current?.playUiSwitch();
   };
 
   useEffect(() => {
@@ -232,6 +287,29 @@ export default function App() {
     engineRef.current?.setBackgroundPaused(phase === 'title');
   }, [phase]);
 
+  // Award Gifts Hunt tokens, Season Pass XP, Club Chest progress & a Chest drop whenever a match finishes
+  useEffect(() => {
+    if ((phase !== 'victory' && phase !== 'defeat') || !hud) return;
+    if (profile.matches <= lobby.lastRewardedMatchCount) return;
+    const isWin = phase === 'victory';
+    const giftsEarned = hud.playerKills * 2 + (isWin ? 10 : 3);
+    const xpEarned = Math.max(50, hud.matchRewardXp || (isWin ? 120 : 60));
+    const chestTier: ChestTier = isWin ? (hud.playerKills >= 5 ? 'gold' : 'silver') : 'wood';
+    const nextSlots = createChestInEmptySlot(lobby.chestSlots, chestTier);
+    const gotChest = nextSlots !== lobby.chestSlots;
+    updateLobby({
+      ...lobby,
+      gifts: lobby.gifts + giftsEarned,
+      seasonXp: lobby.seasonXp + xpEarned,
+      clubChestProgress: Math.min(lobby.clubChestMax, lobby.clubChestProgress + Math.max(1, hud.playerKills)),
+      chestSlots: nextSlots,
+      lastRewardedMatchCount: profile.matches,
+    });
+    showToast(
+      `+${giftsEarned} Gifts · +${xpEarned} XP${gotChest ? ` · ${CHEST_META[chestTier].name}!` : ''}`
+    );
+  }, [phase, profile.matches, hud]);
+
   // Reset scoreboard overlay when leaving active match
   useEffect(() => {
     if (phase !== 'playing' && showScoreboard) {
@@ -273,13 +351,13 @@ export default function App() {
         engineRef.current?.toggleMute();
       } else if (e.code === 'Enter' && navTab === 'home' && !showGiftModal && !showMissions && !showNotifications && !showSettings) {
         if (activeUnlocked) {
-          engineRef.current?.startMatch(activeHero.engineClass, selectedMode);
+          engineRef.current?.startMatch(activeHero.engineClass, selectedMode, lobby.battleDeck);
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, navTab, showGiftModal, showMissions, showNotifications, showSettings, activeHero, activeUnlocked, selectedMode]);
+  }, [phase, navTab, showGiftModal, showMissions, showNotifications, showSettings, activeHero, activeUnlocked, selectedMode, lobby.battleDeck]);
 
   const handleSelectHero = (id: FraggoHeroId) => {
     setPoseMode('idle');
@@ -337,10 +415,14 @@ export default function App() {
     setShowGiftModal(false);
     setShowSettings(false);
     setDeployingMode(mode);
+    setDismissRotatePrompt(false);
+    if (mobileEnv.isTouchDevice || mobileEnv.isCompactViewport) {
+      void requestLandscapeFullscreen();
+    }
     engineRef.current?.playUiSwitch();
     window.setTimeout(() => {
       setDeployingMode(null);
-      engineRef.current?.startMatch(playHero.engineClass, mode);
+      engineRef.current?.startMatch(playHero.engineClass, mode, lobby.battleDeck);
     }, 780);
   };
 
@@ -352,11 +434,120 @@ export default function App() {
       gems: profile.gems + 10,
       dailyClaimedDate: todayKey,
     });
+    updateLobby({ ...lobby, gifts: lobby.gifts + 10 });
     engineRef.current?.playUiSwitch();
-    showToast('Daily Crate: +150 Coins · +10 Gems!');
+    showToast('Daily Crate: +150 Coins · +10 Gems · +10 Gifts!');
   };
 
-  const handleClaimMission = (m: MissionDef) => {
+  const handleClaimFreeChest = () => {
+    if (lobby.freeChestClaimedDate === todayKey) return;
+    const roll = rollChestReward('wood');
+    applyChestReward(roll, { ...lobby, freeChestClaimedDate: todayKey }, profile);
+  };
+
+  const handleStartChestUnlock = (slotIndex: number) => {
+    const slot = lobby.chestSlots[slotIndex];
+    if (!slot || slot.unlockEndsAt !== null) return;
+    const nextSlots = [...lobby.chestSlots];
+    nextSlots[slotIndex] = {
+      ...slot,
+      unlockEndsAt: Date.now() + slot.unlockDurationSec * 1000,
+    };
+    updateLobby({ ...lobby, chestSlots: nextSlots });
+    engineRef.current?.playUiSwitch();
+    showToast(`Unlocking ${CHEST_META[slot.tier].name}...`);
+  };
+
+  const handleGemOpenChest = (slotIndex: number) => {
+    const slot = lobby.chestSlots[slotIndex];
+    if (!slot) return;
+    const cost = CHEST_META[slot.tier].gemSkipCost;
+    if (profile.gems < cost) {
+      showToast(`Need ${cost} Gems to instant-open!`);
+      return;
+    }
+    const nextSlots = [...lobby.chestSlots];
+    nextSlots[slotIndex] = null;
+    const roll = rollChestReward(slot.tier);
+    applyChestReward(
+      roll,
+      { ...lobby, chestSlots: nextSlots },
+      { ...profile, gems: profile.gems - cost }
+    );
+  };
+
+  const handleOpenReadyChest = (slotIndex: number) => {
+    const slot = lobby.chestSlots[slotIndex];
+    if (!slot) return;
+    const nextSlots = [...lobby.chestSlots];
+    nextSlots[slotIndex] = null;
+    const roll = rollChestReward(slot.tier);
+    applyChestReward(roll, { ...lobby, chestSlots: nextSlots }, profile);
+  };
+
+  const handleBuyShopChest = (tier: ChestTier, costCoins?: number, costGems?: number) => {
+    if (costCoins && profile.coins < costCoins) {
+      showToast(`Need ${costCoins} Coins!`);
+      return;
+    }
+    if (costGems && profile.gems < costGems) {
+      showToast(`Need ${costGems} Gems!`);
+      return;
+    }
+    const roll = rollChestReward(tier);
+    applyChestReward(roll, lobby, {
+      ...profile,
+      coins: profile.coins - (costCoins ?? 0),
+      gems: profile.gems - (costGems ?? 0),
+    });
+  };
+
+  const handleBuyCardDeal = (dealId: string, heroId: FraggoHeroId, amount: number, costCoins: number) => {
+    if (lobby.claimedDealIds.includes(dealId)) return;
+    if (profile.coins < costCoins) {
+      showToast(`Need ${costCoins} Coins!`);
+      return;
+    }
+    engineRef.current?.setProfile({ ...profile, coins: profile.coins - costCoins });
+    updateLobby({
+      ...lobby,
+      heroCards: { ...lobby.heroCards, [heroId]: (lobby.heroCards[heroId] ?? 0) + amount },
+      claimedDealIds: [...lobby.claimedDealIds, dealId],
+    });
+    engineRef.current?.playUiSwitch();
+    showToast(`Bought ${getHeroById(heroId).name} ×${amount} Cards!`);
+  };
+
+  const handleExchangeGemsForCoins = (gems: number, coins: number) => {
+    if (profile.gems < gems) {
+      showToast(`Need ${gems} Gems!`);
+      return;
+    }
+    engineRef.current?.setProfile({
+      ...profile,
+      gems: profile.gems - gems,
+      coins: profile.coins + coins,
+    });
+    engineRef.current?.playUiSwitch();
+    showToast(`Exchanged ${gems} Gems for +${coins} Coins!`);
+  };
+
+  const handleSwapDeckSlot = (slotIndex: number, heroId: FraggoHeroId) => {
+    const nextDeck = [...lobby.battleDeck];
+    const existingIdx = nextDeck.indexOf(heroId);
+    if (existingIdx !== -1 && existingIdx !== slotIndex) {
+      const prev = nextDeck[slotIndex];
+      nextDeck[slotIndex] = heroId;
+      nextDeck[existingIdx] = prev;
+    } else {
+      nextDeck[slotIndex] = heroId;
+    }
+    updateLobby({ ...lobby, battleDeck: nextDeck });
+    engineRef.current?.playUiSwitch();
+    showToast(`${getHeroById(heroId).name} placed in Slot #${slotIndex + 1}!`);
+  };
+
+  const handleClaimMission = (m: LobbyMissionDef) => {
     if (roster.claimedMissions.includes(m.id) || m.getCurrent(profile) < m.goal) return;
     engineRef.current?.setProfile({
       ...profile,
@@ -364,8 +555,85 @@ export default function App() {
       gems: profile.gems + m.gems,
     });
     updateRoster({ ...roster, claimedMissions: [...roster.claimedMissions, m.id] });
+    updateLobby({ ...lobby, gifts: lobby.gifts + m.gifts, seasonXp: lobby.seasonXp + m.xp });
     engineRef.current?.playUiSwitch();
-    showToast(`Mission Complete: +${m.coins} Coins · +${m.gems} Gems!`);
+    showToast(`+${m.coins} Coins · +${m.gems} Gems · +${m.gifts} Gifts!`);
+  };
+
+  const handleClaimGiftsTier = (t: GiftsHuntTier) => {
+    if (lobby.claimedGiftsTiers.includes(t.id) || lobby.gifts < t.giftsRequired) return;
+    const nextLobby: LobbyState = {
+      ...lobby,
+      claimedGiftsTiers: [...lobby.claimedGiftsTiers, t.id],
+    };
+    if (t.cardHero && t.cardAmount) {
+      nextLobby.heroCards = {
+        ...nextLobby.heroCards,
+        [t.cardHero]: (nextLobby.heroCards[t.cardHero] ?? 0) + t.cardAmount,
+      };
+    }
+    const nextProfile: PlayerProfile = {
+      ...profile,
+      coins: profile.coins + (t.coins ?? 0),
+      gems: profile.gems + (t.gems ?? 0),
+    };
+    if (t.chest) {
+      applyChestReward(rollChestReward(t.chest), nextLobby, nextProfile);
+      return;
+    }
+    engineRef.current?.setProfile(nextProfile);
+    updateLobby(nextLobby);
+    engineRef.current?.playUiSwitch();
+    showToast(`Claimed ${t.label}!`);
+  };
+
+  const handleClaimTrophyTier = (t: TrophyMilestone) => {
+    if (lobby.claimedTrophyTiers.includes(t.id) || profile.trophies < t.trophies) return;
+    const nextLobby: LobbyState = {
+      ...lobby,
+      gifts: lobby.gifts + (t.gifts ?? 0),
+      claimedTrophyTiers: [...lobby.claimedTrophyTiers, t.id],
+    };
+    const nextProfile: PlayerProfile = {
+      ...profile,
+      coins: profile.coins + (t.coins ?? 0),
+      gems: profile.gems + (t.gems ?? 0),
+    };
+    if (t.chest) {
+      applyChestReward(rollChestReward(t.chest), nextLobby, nextProfile);
+      return;
+    }
+    engineRef.current?.setProfile(nextProfile);
+    updateLobby(nextLobby);
+    engineRef.current?.playUiSwitch();
+    showToast(`Trophy Road: ${t.label}!`);
+  };
+
+  const handleClaimSeasonTier = (t: SeasonPassTier) => {
+    if (lobby.claimedSeasonTiers.includes(t.id) || lobby.seasonXp < t.xpRequired) return;
+    const nextLobby: LobbyState = {
+      ...lobby,
+      gifts: lobby.gifts + (t.gifts ?? 0),
+      claimedSeasonTiers: [...lobby.claimedSeasonTiers, t.id],
+    };
+    const nextProfile: PlayerProfile = {
+      ...profile,
+      coins: profile.coins + (t.coins ?? 0),
+      gems: profile.gems + (t.gems ?? 0),
+    };
+    if (t.chest) {
+      applyChestReward(rollChestReward(t.chest), nextLobby, nextProfile);
+      return;
+    }
+    engineRef.current?.setProfile(nextProfile);
+    updateLobby(nextLobby);
+    engineRef.current?.playUiSwitch();
+    showToast(`Season Pass: ${t.label}!`);
+  };
+
+  const handleClaimClubChest = () => {
+    if (lobby.clubChestClaimed || lobby.clubChestProgress < lobby.clubChestMax) return;
+    applyChestReward(rollChestReward('gold'), { ...lobby, clubChestClaimed: true }, profile);
   };
 
   const handleRedeemCode = (raw: string) => {
@@ -385,11 +653,12 @@ export default function App() {
       gems: profile.gems + (def.gems ?? 0),
       redeemedCodes: [...profile.redeemedCodes, code],
     });
+    updateLobby({ ...lobby, gifts: lobby.gifts + 12 });
     setCodeInput('');
     setCodeError('');
     setShowGiftModal(false);
     engineRef.current?.playUiSwitch();
-    showToast(`Redeemed ${code}! +${def.coins ?? 0} Coins · +${def.gems ?? 0} Gems`);
+    showToast(`Redeemed ${code}! +${def.coins ?? 0} Coins · +${def.gems ?? 0} Gems · +12 Gifts`);
   };
 
   const lvlBonus = 1 + (activeLevel - 1) * 0.08;
@@ -536,151 +805,249 @@ export default function App() {
 
       {phase === 'playing' && hud && (
         <>
-          <div className="pointer-events-none fixed top-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-4 py-1.5 rounded-2xl bg-slate-950/90 border-[3px] border-slate-950 shadow-[0_5px_0_rgba(15,23,42,0.85)]">
+          {/* TOP-CENTER: Scoreboard (compact on mobile landscape) */}
+          <div
+            className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 flex items-center rounded-2xl bg-slate-950/90 border-[2.5px] border-slate-950 shadow-[0_4px_0_rgba(15,23,42,0.85)] ${
+              useMobileHud ? 'top-1.5 gap-2 px-2.5 py-1' : 'top-2.5 gap-3 px-4 py-1.5'
+            }`}
+          >
             <div className="flex flex-col items-end">
-              <span className="font-display text-3xl font-extrabold leading-none text-sky-400 tabular-nums italic">
+              <span className={`font-display font-extrabold leading-none text-sky-400 tabular-nums italic ${useMobileHud ? 'text-xl' : 'text-3xl'}`}>
                 {hud.blueScore}
               </span>
-              <div className="flex items-center gap-1 mt-0.5">
+              <div className="flex items-center gap-0.5 mt-0.5">
                 {blueBunkers.map((b) => (
-                  <span key={b.id} className={`w-3 h-2 rounded-xs border border-slate-950 ${b.alive ? 'bg-sky-400' : 'bg-slate-700'}`} />
+                  <span key={b.id} className={`${useMobileHud ? 'w-2 h-1.5' : 'w-3 h-2'} rounded-xs border border-slate-950 ${b.alive ? 'bg-sky-400' : 'bg-slate-700'}`} />
                 ))}
-                <span className={`w-4 h-2 rounded-xs border border-slate-950 ${blueCore?.alive ? 'bg-amber-400' : 'bg-slate-700'}`} />
+                <span className={`${useMobileHud ? 'w-2.5 h-1.5' : 'w-4 h-2'} rounded-xs border border-slate-950 ${blueCore?.alive ? 'bg-amber-400' : 'bg-slate-700'}`} />
               </div>
             </div>
-            <div className="px-3.5 py-0.5 rounded-xl bg-slate-800 border-2 border-slate-950 text-center min-w-[72px]">
-              <div className="font-display text-2xl font-extrabold tracking-wider tabular-nums leading-none text-amber-300">
+            <div className={`rounded-xl bg-slate-800 border-2 border-slate-950 text-center ${useMobileHud ? 'px-2 py-0.5 min-w-[50px]' : 'px-3.5 py-0.5 min-w-[72px]'}`}>
+              <div className={`font-display font-extrabold tracking-wider tabular-nums leading-none text-amber-300 ${useMobileHud ? 'text-base' : 'text-2xl'}`}>
                 {formatClock(hud.timeRemaining)}
               </div>
-              <div className="text-[10px] text-slate-300 font-bold tabular-nums mt-0.5">
+              <div className={`${useMobileHud ? 'text-[8px]' : 'text-[10px]'} text-slate-300 font-bold tabular-nums mt-0.5`}>
                 {hud.blueKills} - {hud.redKills}
               </div>
             </div>
             <div className="flex flex-col items-start">
-              <span className="font-display text-3xl font-extrabold leading-none text-rose-400 tabular-nums italic">
+              <span className={`font-display font-extrabold leading-none text-rose-400 tabular-nums italic ${useMobileHud ? 'text-xl' : 'text-3xl'}`}>
                 {hud.redScore}
               </span>
-              <div className="flex items-center gap-1 mt-0.5">
-                <span className={`w-4 h-2 rounded-xs border border-slate-950 ${redCore?.alive ? 'bg-amber-400' : 'bg-slate-700'}`} />
+              <div className="flex items-center gap-0.5 mt-0.5">
+                <span className={`${useMobileHud ? 'w-2.5 h-1.5' : 'w-4 h-2'} rounded-xs border border-slate-950 ${redCore?.alive ? 'bg-amber-400' : 'bg-slate-700'}`} />
                 {redBunkers.map((b) => (
-                  <span key={b.id} className={`w-3 h-2 rounded-xs border border-slate-950 ${b.alive ? 'bg-rose-400' : 'bg-slate-700'}`} />
+                  <span key={b.id} className={`${useMobileHud ? 'w-2 h-1.5' : 'w-3 h-2'} rounded-xs border border-slate-950 ${b.alive ? 'bg-rose-400' : 'bg-slate-700'}`} />
                 ))}
               </div>
             </div>
           </div>
 
-          <div className="fixed top-3 right-3 z-20 flex items-center gap-1.5 flex-wrap justify-end max-w-[360px]">
-            <button
-              onClick={() => engineRef.current?.toggleAutoFire()}
-              className={`h-9 px-2.5 rounded-xl text-[11px] font-display font-extrabold uppercase border-2 border-slate-950 shadow-[0_3px_0_#0f172a] cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                hud.autoFire ? 'bg-amber-400 text-slate-950' : 'bg-slate-900/90 text-slate-200'
-              }`}
+          {/* TOP-RIGHT: Action Buttons (icon-only compact single row on mobile!) */}
+          {useMobileHud ? (
+            <div
+              className="fixed z-30 flex items-center gap-1"
+              style={{
+                top: 'max(6px, env(safe-area-inset-top))',
+                right: 'max(6px, env(safe-area-inset-right))',
+              }}
             >
-              <KeyCap dark={!hud.autoFire}>F</KeyCap>
-              <span>Auto {hud.autoFire ? 'ON' : 'OFF'}</span>
-            </button>
-            <button
-              onClick={() => engineRef.current?.toggleCameraMode()}
-              className="h-9 px-2.5 rounded-xl bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 text-[11px] font-display font-extrabold cursor-pointer"
-            >
-              <KeyCap dark>V</KeyCap>
-              <Camera className="w-3.5 h-3.5" />
-              <span>{hud.cameraMode === 'third' ? '3P' : '1P'}</span>
-            </button>
-            <button
-              onClick={() => engineRef.current?.toggleMute()}
-              className="h-9 px-2 rounded-xl bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 cursor-pointer"
-            >
-              <KeyCap dark>M</KeyCap>
-              {hud.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              onClick={() => setShowScoreboard((v) => !v)}
-              className={`h-9 px-2.5 rounded-xl border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 text-[11px] font-display font-extrabold uppercase cursor-pointer ${
-                showScoreboard ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/90 text-white'
-              }`}
-              title="Toggle Scoreboard (Tab)"
-            >
-              <KeyCap dark={!showScoreboard}>TAB</KeyCap>
-              <Trophy className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => engineRef.current?.togglePause()}
-              className="h-9 px-2 rounded-xl bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 cursor-pointer"
-            >
-              <KeyCap dark>P</KeyCap>
-              <Pause className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => engineRef.current?.returnToTitle()}
-              className="h-9 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 text-[11px] font-display font-extrabold uppercase cursor-pointer"
-            >
-              <KeyCap dark>B</KeyCap>
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Lobby</span>
-            </button>
-          </div>
+              <button
+                onClick={() => void toggleFullscreenLandscape()}
+                className="w-8 h-8 rounded-lg bg-slate-900/90 text-sky-300 border-2 border-slate-950 shadow-[0_2px_0_#0f172a] flex items-center justify-center cursor-pointer"
+                aria-label="Toggle Fullscreen Landscape"
+              >
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                onClick={() => engineRef.current?.toggleAutoFire()}
+                className={`h-8 px-1.5 rounded-lg text-[9px] font-display font-extrabold uppercase border-2 border-slate-950 shadow-[0_2px_0_#0f172a] cursor-pointer ${
+                  hud.autoFire ? 'bg-amber-400 text-slate-950' : 'bg-slate-900/90 text-slate-200'
+                }`}
+                aria-label="Toggle Auto Fire"
+              >
+                AF
+              </button>
+              <button
+                onClick={() => engineRef.current?.toggleCameraMode()}
+                className="h-8 px-1.5 rounded-lg bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_2px_0_#0f172a] text-[9px] font-display font-extrabold cursor-pointer"
+                aria-label="Toggle Camera"
+              >
+                {hud.cameraMode === 'third' ? '3P' : '1P'}
+              </button>
+              <button
+                onClick={() => engineRef.current?.toggleMute()}
+                className="w-8 h-8 rounded-lg bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_2px_0_#0f172a] flex items-center justify-center cursor-pointer"
+                aria-label="Toggle Mute"
+              >
+                {hud.muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                onClick={() => setShowScoreboard((v) => !v)}
+                className={`w-8 h-8 rounded-lg border-2 border-slate-950 shadow-[0_2px_0_#0f172a] flex items-center justify-center cursor-pointer ${
+                  showScoreboard ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/90 text-white'
+                }`}
+                aria-label="Scoreboard"
+              >
+                <Trophy className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => engineRef.current?.togglePause()}
+                className="w-8 h-8 rounded-lg bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_2px_0_#0f172a] flex items-center justify-center cursor-pointer"
+                aria-label="Pause"
+              >
+                <Pause className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => engineRef.current?.returnToTitle()}
+                className="w-8 h-8 rounded-lg bg-rose-600 text-white border-2 border-slate-950 shadow-[0_2px_0_#0f172a] flex items-center justify-center cursor-pointer"
+                aria-label="Exit to Lobby"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="fixed top-3 right-3 z-20 flex items-center gap-1.5 flex-wrap justify-end max-w-[360px]">
+              <button
+                onClick={() => engineRef.current?.toggleAutoFire()}
+                className={`h-9 px-2.5 rounded-xl text-[11px] font-display font-extrabold uppercase border-2 border-slate-950 shadow-[0_3px_0_#0f172a] cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                  hud.autoFire ? 'bg-amber-400 text-slate-950' : 'bg-slate-900/90 text-slate-200'
+                }`}
+              >
+                <KeyCap dark={!hud.autoFire}>F</KeyCap>
+                <span>Auto {hud.autoFire ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                onClick={() => engineRef.current?.toggleCameraMode()}
+                className="h-9 px-2.5 rounded-xl bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 text-[11px] font-display font-extrabold cursor-pointer"
+              >
+                <KeyCap dark>V</KeyCap>
+                <Camera className="w-3.5 h-3.5" />
+                <span>{hud.cameraMode === 'third' ? '3P' : '1P'}</span>
+              </button>
+              <button
+                onClick={() => engineRef.current?.toggleMute()}
+                className="h-9 px-2 rounded-xl bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 cursor-pointer"
+              >
+                <KeyCap dark>M</KeyCap>
+                {hud.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                onClick={() => setShowScoreboard((v) => !v)}
+                className={`h-9 px-2.5 rounded-xl border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 text-[11px] font-display font-extrabold uppercase cursor-pointer ${
+                  showScoreboard ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/90 text-white'
+                }`}
+                title="Toggle Scoreboard (Tab)"
+              >
+                <KeyCap dark={!showScoreboard}>TAB</KeyCap>
+                <Trophy className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => engineRef.current?.togglePause()}
+                className="h-9 px-2 rounded-xl bg-slate-900/90 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 cursor-pointer"
+              >
+                <KeyCap dark>P</KeyCap>
+                <Pause className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => engineRef.current?.returnToTitle()}
+                className="h-9 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 text-[11px] font-display font-extrabold uppercase cursor-pointer"
+              >
+                <KeyCap dark>B</KeyCap>
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Lobby</span>
+              </button>
+            </div>
+          )}
 
-          {/* Left Column: Compact Tactical Radar + Killfeed */}
-          <div className="pointer-events-none fixed top-3 left-3 z-20 flex flex-col gap-2">
-            {/* Tactical Minimap / Radar */}
-            <div className="relative w-[94px] h-[142px] rounded-xl bg-slate-950/88 border-[2.5px] border-sky-400/60 shadow-[0_4px_0_rgba(2,6,23,0.85)] overflow-hidden">
-              <div className="absolute inset-x-0 top-1/2 h-[1px] bg-white/15" />
-              <div className="absolute inset-y-0 left-1/2 w-[1px] bg-white/10" />
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full border border-white/15" />
-              {hud.radarUnits.map((u) => {
-                const lx = ((u.x + ARENA_HALF_W) / (ARENA_HALF_W * 2)) * 100;
-                const ly = ((u.z + ARENA_HALF_L) / (ARENA_HALF_L * 2)) * 100;
-                if (u.kind === 'core') {
+          {/* TOP-LEFT: Compact Tactical Radar + Killfeed (never crowds joystick on mobile) */}
+          <div
+            className="pointer-events-none fixed z-20 flex items-start gap-1.5"
+            style={{
+              top: 'max(6px, env(safe-area-inset-top))',
+              left: 'max(6px, env(safe-area-inset-left))',
+            }}
+          >
+            <div className="flex flex-col gap-2">
+              {/* Tactical Minimap / Radar */}
+              <div
+                className={`relative rounded-xl bg-slate-950/88 border-[2px] border-sky-400/60 shadow-[0_3px_0_rgba(2,6,23,0.85)] overflow-hidden ${
+                  useMobileHud ? 'w-[54px] h-[78px]' : 'w-[94px] h-[142px]'
+                }`}
+              >
+                <div className="absolute inset-x-0 top-1/2 h-[1px] bg-white/15" />
+                <div className="absolute inset-y-0 left-1/2 w-[1px] bg-white/10" />
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full border border-white/15" />
+                {hud.radarUnits.map((u) => {
+                  const lx = ((u.x + ARENA_HALF_W) / (ARENA_HALF_W * 2)) * 100;
+                  const ly = ((u.z + ARENA_HALF_L) / (ARENA_HALF_L * 2)) * 100;
+                  if (u.kind === 'core') {
+                    return (
+                      <span
+                        key={u.id}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rotate-45 border border-slate-950"
+                        style={{ left: `${lx}%`, top: `${ly}%`, backgroundColor: u.team === 'blue' ? '#38bdf8' : '#fb7185' }}
+                      />
+                    );
+                  }
+                  if (u.kind === 'bunker') {
+                    return (
+                      <span
+                        key={u.id}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 w-2 h-1.5 rounded-[1px] border border-slate-950"
+                        style={{ left: `${lx}%`, top: `${ly}%`, backgroundColor: u.team === 'blue' ? '#0ea5e9' : '#f43f5e' }}
+                      />
+                    );
+                  }
+                  if (u.isPlayer) {
+                    return (
+                      <span
+                        key={u.id}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-0 h-0 border-l-[3.5px] border-r-[3.5px] border-b-[8px] border-l-transparent border-r-transparent border-b-amber-300"
+                        style={{
+                          left: `${lx}%`,
+                          top: `${ly}%`,
+                          transform: `translate(-50%, -50%) rotate(${(-u.yaw * 180) / Math.PI + 180}deg)`,
+                        }}
+                      />
+                    );
+                  }
                   return (
                     <span
                       key={u.id}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 w-3 h-3 rotate-45 border border-slate-950"
-                      style={{ left: `${lx}%`, top: `${ly}%`, backgroundColor: u.team === 'blue' ? '#38bdf8' : '#fb7185' }}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full border border-slate-950"
+                      style={{ left: `${lx}%`, top: `${ly}%`, backgroundColor: u.team === 'blue' ? '#7dd3fc' : '#fda4af' }}
                     />
                   );
-                }
-                if (u.kind === 'bunker') {
-                  return (
-                    <span
-                      key={u.id}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 w-2.5 h-2 rounded-[2px] border border-slate-950"
-                      style={{ left: `${lx}%`, top: `${ly}%`, backgroundColor: u.team === 'blue' ? '#0ea5e9' : '#f43f5e' }}
-                    />
-                  );
-                }
-                if (u.isPlayer) {
-                  return (
-                    <span
-                      key={u.id}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-0 h-0 border-l-[4px] border-r-[4px] border-b-[9px] border-l-transparent border-r-transparent border-b-amber-300"
-                      style={{
-                        left: `${lx}%`,
-                        top: `${ly}%`,
-                        transform: `translate(-50%, -50%) rotate(${(-u.yaw * 180) / Math.PI + 180}deg)`,
-                      }}
-                    />
-                  );
-                }
-                return (
-                  <span
-                    key={u.id}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full border border-slate-950"
-                    style={{ left: `${lx}%`, top: `${ly}%`, backgroundColor: u.team === 'blue' ? '#7dd3fc' : '#fda4af' }}
-                  />
-                );
-              })}
-              <span className="absolute bottom-0.5 right-1 text-[8px] font-display font-bold uppercase tracking-wider text-sky-300/80">
-                SOLARIS
-              </span>
+                })}
+                {!useMobileHud && (
+                  <span className="absolute bottom-0.5 right-1 text-[8px] font-display font-bold uppercase tracking-wider text-sky-300/80">
+                    SOLARIS
+                  </span>
+                )}
+              </div>
+
+              {/* Desktop killfeed sits beneath radar */}
+              {!useMobileHud && hud.killFeed.length > 0 && (
+                <div className="flex flex-col gap-1 max-w-[230px]">
+                  {hud.killFeed.map((k) => (
+                    <div key={k.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/88 text-[11px] font-bold border-2 border-slate-950">
+                      <span className={k.killerTeam === 'blue' ? 'text-sky-400' : 'text-rose-400'}>{k.killerName}</span>
+                      <span className="text-slate-400">{k.kind === 'elim' ? 'KO' : 'BOOM'}</span>
+                      <span className={k.victimTeam === 'blue' ? 'text-sky-300' : 'text-rose-300'}>{k.victimName}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {hud.killFeed.length > 0 && (
-              <div className="flex flex-col gap-1 max-w-[230px]">
-                {hud.killFeed.map((k) => (
-                  <div key={k.id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/88 text-[11px] font-bold border-2 border-slate-950">
+            {/* Mobile compact killfeed sits neatly beside radar so it never touches the joystick */}
+            {useMobileHud && hud.killFeed.length > 0 && (
+              <div className="flex flex-col gap-0.5 max-w-[140px]">
+                {hud.killFeed.slice(0, 2).map((k) => (
+                  <div key={k.id} className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-[9px] font-bold border border-slate-950 truncate">
                     <span className={k.killerTeam === 'blue' ? 'text-sky-400' : 'text-rose-400'}>{k.killerName}</span>
-                    <span className="text-slate-400">{k.kind === 'elim' ? 'KO' : 'BOOM'}</span>
+                    <span className="text-slate-400">▸</span>
                     <span className={k.victimTeam === 'blue' ? 'text-sky-300' : 'text-rose-300'}>{k.victimName}</span>
                   </div>
                 ))}
@@ -755,7 +1122,7 @@ export default function App() {
                 <div className="absolute top-1/2 left-[35%] w-1.5 h-3 -translate-y-1/2 border-l border-emerald-400/80" />
                 <div className="absolute top-1/2 right-[35%] w-1.5 h-3 -translate-y-1/2 border-r border-emerald-400/80" />
                 <div className="absolute bottom-5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-slate-950/90 border border-amber-400/60 font-display text-[10px] font-extrabold uppercase tracking-widest text-amber-300">
-                  {hud.controlledName === 'Long Shot' ? '4.0× OPTIC' : '2.8× VAMP SCOPE'}
+                  {hud.controlledName === 'VEX' ? '4.0× ECLIPSE OPTIC' : 'OPTIC SCOPE'}
                 </div>
               </div>
             </div>
@@ -778,109 +1145,205 @@ export default function App() {
             </div>
           )}
 
-          {/* Multi-touch Mobile Controls (shown automatically on mobile/tablet viewports) */}
-          <MobileControls
-            abilityReady={hud.abilityCooldownPct >= 1}
-            ultimatePct={hud.ultimatePct}
-            ultimateActive={hud.ultimateActive}
-            isAiming={hud.isAiming}
-            reloading={hud.reloading}
-            onMove={(x, y) => engineRef.current?.setMobileMove(x, y)}
-            onLook={(dx, dy) => engineRef.current?.addLookDelta(dx, dy)}
-            onFire={(down) => engineRef.current?.setMobileFire(down)}
-            onAimToggle={(down) => engineRef.current?.setAiming(down)}
-            onJump={() => engineRef.current?.triggerJump()}
-            onReload={() => engineRef.current?.triggerReload()}
-            onAbility={() => engineRef.current?.triggerAbility()}
-            onUltimate={() => engineRef.current?.triggerUltimate()}
-          />
-
-          <div className="fixed bottom-3.5 left-3.5 z-20 flex flex-col gap-1 px-3.5 py-2.5 rounded-2xl bg-slate-950/90 border-[3px] border-slate-950 min-w-[205px]">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-display text-2xl font-extrabold italic uppercase leading-none">{hud.controlledName}</span>
-              <span className="text-[11px] text-amber-300 font-bold">{hud.floating ? 'FLOATING' : hud.overcharged ? 'OVERCHARGE' : hud.controlledRole}</span>
-            </div>
-            <div className="h-3 w-full rounded-full bg-slate-800 border border-slate-950 overflow-hidden">
-              <div
-                className="h-full origin-left transition-transform duration-100"
-                style={{
-                  transform: `scaleX(${Math.max(0, Math.min(1, hud.hp / Math.max(1, hud.maxHp)))})`,
-                  background: hud.hp / hud.maxHp > 0.35 ? 'linear-gradient(90deg, #0ea5e9, #38bdf8)' : 'linear-gradient(90deg, #e11d48, #fb7185)',
-                }}
+          {/* Multi-touch Mobile Controls & Compact Bottom-Center Bar (no overlap with joystick or FIRE!) */}
+          {useMobileHud ? (
+            <>
+              <MobileControls
+                abilityReady={hud.abilityCooldownPct >= 1}
+                ultimatePct={hud.ultimatePct}
+                ultimateActive={hud.ultimateActive}
+                isAiming={hud.isAiming}
+                reloading={hud.reloading}
+                onMove={(x, y) => engineRef.current?.setMobileMove(x, y)}
+                onLook={(dx, dy) => engineRef.current?.addLookDelta(dx, dy)}
+                onFire={(down) => engineRef.current?.setMobileFire(down)}
+                onAimToggle={(down) => engineRef.current?.setAiming(down)}
+                onJump={() => engineRef.current?.triggerJump()}
+                onReload={() => engineRef.current?.triggerReload()}
+                onAbility={() => engineRef.current?.triggerAbility()}
+                onUltimate={() => engineRef.current?.triggerUltimate()}
               />
-            </div>
-            <div className="text-[11px] font-extrabold tabular-nums">{hud.hp} / {hud.maxHp} HP</div>
-          </div>
 
-          <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-end gap-2.5">
-            {hud.squad.map((m) => (
-              <div key={m.id} className="relative">
-                <FragCard
-                  spec={HERO_SPECS[m.heroId]}
-                  level={m.level}
-                  selected={m.isControlled}
-                  size="sm"
-                  skinFilter={getEquippedSkin(profile, m.heroId).cssFilter}
-                  onClick={() => m.alive && engineRef.current?.switchHero(m.heroId)}
-                />
-                {!m.alive && (
-                  <div className="pointer-events-none absolute inset-0 rounded-xl bg-slate-950/75 flex items-center justify-center font-display text-2xl font-extrabold text-rose-400">
-                    {m.respawnIn}s
+              {/* Compact Bottom-Center Squad + HP + Ammo Strip (sits cleanly between joystick & FIRE) */}
+              <div
+                className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1 w-[196px] sm:w-[228px]"
+                style={{ bottom: 'max(8px, env(safe-area-inset-bottom))' }}
+              >
+                {/* Compact HP & Ammo pill */}
+                <div className="w-full px-2 py-1 rounded-xl bg-slate-950/90 border-2 border-slate-950 shadow-[0_3px_0_rgba(2,6,23,0.85)]">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-display font-extrabold uppercase leading-none">
+                    <span className="text-white truncate">{hud.controlledName}</span>
+                    <span className="text-amber-300 tabular-nums whitespace-nowrap">
+                      {hud.reloading ? 'RLD...' : `${hud.ammo}/${hud.maxAmmo}`}
+                    </span>
                   </div>
-                )}
-              </div>
-            ))}
-          </div>
+                  <div className="mt-1 h-2 w-full rounded-full bg-slate-800 border border-slate-950 overflow-hidden">
+                    <div
+                      className="h-full origin-left transition-transform duration-100"
+                      style={{
+                        transform: `scaleX(${Math.max(0, Math.min(1, hud.hp / Math.max(1, hud.maxHp)))})`,
+                        background:
+                          hud.hp / hud.maxHp > 0.35
+                            ? 'linear-gradient(90deg, #0ea5e9, #38bdf8)'
+                            : 'linear-gradient(90deg, #e11d48, #fb7185)',
+                      }}
+                    />
+                  </div>
+                </div>
 
-          <div className="fixed bottom-3.5 right-3.5 z-20 flex items-stretch gap-2">
-            {/* Ultimate Ability HUD Button (U) */}
-            <button
-              onClick={() => engineRef.current?.triggerUltimate()}
-              disabled={hud.ultimatePct < 1}
-              className={`relative flex flex-col items-center justify-center px-3 py-2 rounded-2xl border-[3px] border-slate-950 min-w-[92px] overflow-hidden cursor-pointer ${
-                hud.ultimateActive
-                  ? 'bg-gradient-to-b from-fuchsia-400 to-amber-400 text-slate-950 shadow-[0_0_22px_rgba(250,204,21,0.75)]'
-                  : hud.ultimatePct >= 1
-                  ? 'bg-gradient-to-b from-amber-300 via-yellow-400 to-orange-500 text-slate-950 shadow-[0_0_18px_rgba(250,204,21,0.65)]'
-                  : 'bg-slate-900/90 text-slate-300'
-              }`}
-            >
-              {hud.ultimatePct < 1 && (
-                <div
-                  className="pointer-events-none absolute inset-x-0 bottom-0 bg-amber-400/25 origin-bottom transition-all duration-150"
-                  style={{ height: `${Math.round(Math.max(0, Math.min(1, hud.ultimatePct)) * 100)}%` }}
-                />
+                {/* Tiny 4-Hero Instant Switcher */}
+                <div className="pointer-events-auto flex items-center justify-center gap-1">
+                  {hud.squad.map((m) => {
+                    const spec = HERO_SPECS[m.heroId];
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => m.alive && engineRef.current?.switchHero(m.heroId)}
+                        className={`relative w-10 h-11 rounded-lg overflow-hidden border-2 transition-transform active:scale-95 ${
+                          m.isControlled
+                            ? 'border-amber-300 ring-1 ring-amber-300 scale-105'
+                            : 'border-slate-950 opacity-85'
+                        }`}
+                      >
+                        <img
+                          src={spec.assets.portrait}
+                          alt={spec.name}
+                          className={`w-full h-full object-cover object-top ${!m.alive ? 'grayscale opacity-50' : ''}`}
+                          draggable={false}
+                        />
+                        {!m.alive && (
+                          <div className="absolute inset-0 bg-slate-950/75 flex items-center justify-center font-display text-xs font-extrabold text-rose-400">
+                            {m.respawnIn}s
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Rotate to Landscape Overlay for Portrait Phones During Active Match */}
+              {isPortraitPhone && !dismissRotatePrompt && (
+                <div className="pointer-events-auto fixed inset-0 z-[75] flex flex-col items-center justify-center bg-slate-950/94 p-6 text-center">
+                  <div className="w-16 h-16 rounded-2xl bg-amber-400/20 border-2 border-amber-400 flex items-center justify-center mb-4">
+                    <Smartphone className="w-9 h-9 text-amber-300 rotate-90" />
+                  </div>
+                  <h2 className="font-display text-3xl font-extrabold italic uppercase text-amber-300 frag-text-stroke">
+                    Rotate to Landscape
+                  </h2>
+                  <p className="text-xs text-slate-300 mt-2 max-w-xs">
+                    FRAGGO plays best in landscape mode for full arena visibility and thumb controls.
+                  </p>
+                  <div className="mt-5 flex flex-col gap-2.5 w-full max-w-xs">
+                    <button
+                      type="button"
+                      onClick={() => void requestLandscapeFullscreen()}
+                      className="w-full py-3 rounded-xl bg-amber-400 text-slate-950 border-[3px] border-slate-950 font-display text-lg font-extrabold italic uppercase cursor-pointer"
+                    >
+                      Lock Landscape &amp; Fullscreen
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissRotatePrompt(true)}
+                      className="w-full py-2 rounded-xl bg-slate-800 text-slate-200 border border-white/15 font-display text-xs font-bold uppercase cursor-pointer"
+                    >
+                      Continue Anyway
+                    </button>
+                  </div>
+                </div>
               )}
-              <Sparkles className="relative z-10 w-5 h-5" />
-              <span className="relative z-10 font-display text-[11px] font-extrabold uppercase whitespace-nowrap">
-                {hud.ultimateActive ? 'ACTIVE' : hud.ultimatePct >= 1 ? 'ULT READY' : `${Math.round(hud.ultimatePct * 100)}%`}
-              </span>
-              <span className="relative z-10 text-[9px] font-bold flex items-center gap-1 mt-0.5 truncate max-w-[82px]">
-                <KeyCap dark={hud.ultimatePct < 1}>U</KeyCap>
-              </span>
-            </button>
+            </>
+          ) : (
+            <>
+              <div className="fixed bottom-3.5 left-3.5 z-20 flex flex-col gap-1 px-3.5 py-2.5 rounded-2xl bg-slate-950/90 border-[3px] border-slate-950 min-w-[205px]">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-display text-2xl font-extrabold italic uppercase leading-none">{hud.controlledName}</span>
+                  <span className="text-[11px] text-amber-300 font-bold">{hud.floating ? 'FLOATING' : hud.overcharged ? 'OVERCHARGE' : hud.controlledRole}</span>
+                </div>
+                <div className="h-3 w-full rounded-full bg-slate-800 border border-slate-950 overflow-hidden">
+                  <div
+                    className="h-full origin-left transition-transform duration-100"
+                    style={{
+                      transform: `scaleX(${Math.max(0, Math.min(1, hud.hp / Math.max(1, hud.maxHp)))})`,
+                      background: hud.hp / hud.maxHp > 0.35 ? 'linear-gradient(90deg, #0ea5e9, #38bdf8)' : 'linear-gradient(90deg, #e11d48, #fb7185)',
+                    }}
+                  />
+                </div>
+                <div className="text-[11px] font-extrabold tabular-nums">{hud.hp} / {hud.maxHp} HP</div>
+              </div>
 
-            <button
-              onClick={() => engineRef.current?.triggerAbility()}
-              disabled={hud.abilityCooldownPct < 1}
-              className={`relative flex flex-col items-center justify-center px-3.5 py-2 rounded-2xl border-[3px] border-slate-950 min-w-[96px] overflow-hidden cursor-pointer ${
-                hud.abilityCooldownPct >= 1 ? 'bg-gradient-to-b from-sky-300 to-cyan-500 text-slate-950' : 'bg-slate-900/90 text-slate-300'
-              }`}
-            >
-              <Zap className="w-5 h-5" />
-              <span className="font-display text-xs font-extrabold uppercase whitespace-nowrap">{hud.abilityName}</span>
-              <span className="text-[10px] font-bold flex items-center gap-1 mt-0.5"><KeyCap dark={hud.abilityCooldownPct < 1}>E</KeyCap> / RMB</span>
-            </button>
-            <div className="flex flex-col justify-center px-4 py-2 rounded-2xl bg-slate-950/90 border-[3px] border-slate-950 min-w-[116px]">
-              <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase text-amber-300">
-                <span>{hud.weaponName}</span>
-                <KeyCap dark>R</KeyCap>
+              <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-end gap-2.5">
+                {hud.squad.map((m) => (
+                  <div key={m.id} className="relative">
+                    <FragCard
+                      spec={HERO_SPECS[m.heroId]}
+                      level={m.level}
+                      selected={m.isControlled}
+                      size="sm"
+                      skinFilter={getEquippedSkin(profile, m.heroId).cssFilter}
+                      onClick={() => m.alive && engineRef.current?.switchHero(m.heroId)}
+                    />
+                    {!m.alive && (
+                      <div className="pointer-events-none absolute inset-0 rounded-xl bg-slate-950/75 flex items-center justify-center font-display text-2xl font-extrabold text-rose-400">
+                        {m.respawnIn}s
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
-              <div className="font-display text-3xl font-extrabold leading-none tabular-nums mt-0.5">
-                {hud.reloading ? <span className="text-amber-400 text-lg">Reload...</span> : <>{hud.ammo}<span className="text-base text-slate-400"> / {hud.maxAmmo}</span></>}
+
+              <div className="fixed bottom-3.5 right-3.5 z-20 flex items-stretch gap-2">
+                {/* Ultimate Ability HUD Button (U) */}
+                <button
+                  onClick={() => engineRef.current?.triggerUltimate()}
+                  disabled={hud.ultimatePct < 1}
+                  className={`relative flex flex-col items-center justify-center px-3 py-2 rounded-2xl border-[3px] border-slate-950 min-w-[92px] overflow-hidden cursor-pointer ${
+                    hud.ultimateActive
+                      ? 'bg-gradient-to-b from-fuchsia-400 to-amber-400 text-slate-950 shadow-[0_0_22px_rgba(250,204,21,0.75)]'
+                      : hud.ultimatePct >= 1
+                      ? 'bg-gradient-to-b from-amber-300 via-yellow-400 to-orange-500 text-slate-950 shadow-[0_0_18px_rgba(250,204,21,0.65)]'
+                      : 'bg-slate-900/90 text-slate-300'
+                  }`}
+                >
+                  {hud.ultimatePct < 1 && (
+                    <div
+                      className="pointer-events-none absolute inset-x-0 bottom-0 bg-amber-400/25 origin-bottom transition-all duration-150"
+                      style={{ height: `${Math.round(Math.max(0, Math.min(1, hud.ultimatePct)) * 100)}%` }}
+                    />
+                  )}
+                  <Sparkles className="relative z-10 w-5 h-5" />
+                  <span className="relative z-10 font-display text-[11px] font-extrabold uppercase whitespace-nowrap">
+                    {hud.ultimateActive ? 'ACTIVE' : hud.ultimatePct >= 1 ? 'ULT READY' : `${Math.round(hud.ultimatePct * 100)}%`}
+                  </span>
+                  <span className="relative z-10 text-[9px] font-bold flex items-center gap-1 mt-0.5 truncate max-w-[82px]">
+                    <KeyCap dark={hud.ultimatePct < 1}>U</KeyCap>
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => engineRef.current?.triggerAbility()}
+                  disabled={hud.abilityCooldownPct < 1}
+                  className={`relative flex flex-col items-center justify-center px-3.5 py-2 rounded-2xl border-[3px] border-slate-950 min-w-[96px] overflow-hidden cursor-pointer ${
+                    hud.abilityCooldownPct >= 1 ? 'bg-gradient-to-b from-sky-300 to-cyan-500 text-slate-950' : 'bg-slate-900/90 text-slate-300'
+                  }`}
+                >
+                  <Zap className="w-5 h-5" />
+                  <span className="font-display text-xs font-extrabold uppercase whitespace-nowrap">{hud.abilityName}</span>
+                  <span className="text-[10px] font-bold flex items-center gap-1 mt-0.5"><KeyCap dark={hud.abilityCooldownPct < 1}>E</KeyCap> / RMB</span>
+                </button>
+                <div className="flex flex-col justify-center px-4 py-2 rounded-2xl bg-slate-950/90 border-[3px] border-slate-950 min-w-[116px]">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase text-amber-300">
+                    <span>{hud.weaponName}</span>
+                    <KeyCap dark>R</KeyCap>
+                  </div>
+                  <div className="font-display text-3xl font-extrabold leading-none tabular-nums mt-0.5">
+                    {hud.reloading ? <span className="text-amber-400 text-lg">Reload...</span> : <>{hud.ammo}<span className="text-base text-slate-400"> / {hud.maxAmmo}</span></>}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            </>
+          )}
 
           {/* Live 8-Hero Match Scoreboard Modal (Tab) */}
           {showScoreboard && (
@@ -948,805 +1411,80 @@ export default function App() {
         </>
       )}
 
-      {/* ==================== PREMIUM FRAGGO 3D LOBBY & UI ==================== */}
+      {/* ==================== COMPLETE FRAGGO 3D LOBBY & UI ==================== */}
       {phase === 'title' && (
-        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
-          {/* Notification Toast */}
-          {toast && (
-            <div
-              key={toast.id}
-              className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-50 px-5 py-2 rounded-xl bg-slate-950 border-[3px] border-amber-400 text-amber-300 font-display text-lg font-extrabold italic uppercase shadow-[0_5px_0_#020617]"
-            >
-              {toast.text}
-            </div>
-          )}
-
-          {/* ---------- TOP BAR (Logo · Profile/XP · Coins · Gems · Alerts · Settings) ---------- */}
-          <header className="pointer-events-auto relative z-30 flex items-center justify-between gap-2 px-3 md:px-6 pt-3">
-            <div className="flex items-center gap-2.5 md:gap-4 min-w-0">
-              {/* FRAGGO Brand Logo */}
-              <button
-                type="button"
-                onClick={() => setNavTab('home')}
-                className="hidden sm:flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] flex items-center justify-center rotate-3">
-                  <Crosshair className="w-5 h-5 text-slate-950" />
-                </div>
-                <span className="font-display text-2xl md:text-3xl font-extrabold italic uppercase tracking-wider text-white frag-text-stroke leading-none">
-                  FRAG<span className="text-amber-400">GO</span>
-                </span>
-              </button>
-
-              {/* Player Profile + Level & XP */}
-              <button
-                type="button"
-                onClick={() => setNavTab('profile')}
-                className="flex items-center gap-2 pr-3 py-1 pl-1 rounded-2xl bg-slate-950/88 hover:bg-slate-900 border-[2.5px] border-slate-950 shadow-[0_4px_0_#020617] cursor-pointer text-left"
-              >
-                <HeroEmblem hero={activeHero} size="sm" />
-                <div className="leading-tight">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-display text-sm md:text-base font-extrabold uppercase tracking-wide">Pilot</span>
-                    <span className="px-1.5 rounded bg-sky-500 text-slate-950 font-display text-[10px] font-extrabold">
-                      LV {playerLevel}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center gap-1.5">
-                    <div className="w-20 md:w-24 h-2 rounded-full bg-slate-800 overflow-hidden border border-slate-700">
-                      <div
-                        className="h-full bg-gradient-to-r from-sky-400 to-amber-300"
-                        style={{ width: `${Math.max(12, Math.round((xpValue / 1000) * 100))}%` }}
-                      />
-                    </div>
-                    <span className="text-[10px] font-bold text-sky-300 tabular-nums">{xpValue}/1K</span>
-                  </div>
-                </div>
-              </button>
-            </div>
-
-            {/* Right Currencies, Notifications & Settings */}
-            <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setNavTab('shop')}
-                className="flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] cursor-pointer"
-              >
-                <Coins className="w-4 h-4 text-amber-400" />
-                <span className="font-display text-sm md:text-base font-extrabold tabular-nums text-amber-300">{profile.coins}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setNavTab('shop')}
-                className="flex items-center gap-1.5 px-2.5 md:px-3 py-1.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] cursor-pointer"
-              >
-                <Gem className="w-4 h-4 text-fuchsia-400" />
-                <span className="font-display text-sm md:text-base font-extrabold tabular-nums text-fuchsia-200">{profile.gems}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowNotifications((v) => !v)}
-                className="relative w-9 h-9 rounded-xl bg-slate-950/90 hover:bg-slate-800 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] flex items-center justify-center cursor-pointer"
-                aria-label="Notifications"
-              >
-                <Bell className="w-4 h-4 text-sky-300" />
-                {(dailyAvailable || readyMissionsCount > 0) && (
-                  <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-rose-500 border-2 border-slate-950" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => engineRef.current?.toggleMute()}
-                className="w-9 h-9 rounded-xl bg-slate-950/90 hover:bg-slate-800 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] flex items-center justify-center cursor-pointer"
-                title={hud?.muted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
-                aria-label="Toggle Mute"
-              >
-                {hud?.muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-300" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSettings(true)}
-                className="w-9 h-9 rounded-xl bg-slate-950/90 hover:bg-slate-800 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] flex items-center justify-center cursor-pointer"
-                title="Game Settings"
-                aria-label="Settings"
-              >
-                <Settings className="w-4 h-4 text-white" />
-              </button>
-            </div>
-          </header>
-
-          {/* ---------- CENTER CONTENT PER TAB ---------- */}
-          <main className="relative flex-1 min-h-0 flex items-center justify-center px-3 md:px-6 overflow-hidden">
-            {/* ===== HOME: 3D HERO CENTERPIECE (UNOBSTRUCTED!) ===== */}
-            {navTab === 'home' && (
-              <div className="w-full h-full flex flex-col justify-between py-2 md:py-4">
-                <div className="flex items-start justify-between">
-                  {/* Compact Daily Missions Button */}
-                  <button
-                    type="button"
-                    onClick={() => setShowMissions(true)}
-                    className="pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-950/88 hover:bg-slate-900 border-[2.5px] border-slate-950 shadow-[0_4px_0_#020617] cursor-pointer"
-                  >
-                    <Trophy className="w-4 h-4 text-amber-400" />
-                    <div className="text-left leading-none">
-                      <div className="font-display text-xs font-extrabold uppercase text-white">Daily Missions</div>
-                      <div className="text-[10px] font-bold text-emerald-300 mt-0.5">
-                        {readyMissionsCount > 0 ? `${readyMissionsCount} Ready to Claim` : `${DAILY_MISSIONS.length - roster.claimedMissions.length} Active`}
-                      </div>
-                    </div>
-                  </button>
-
-                  {/* Quick Gift Code / Reward Badge */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCodeError('');
-                      setShowGiftModal(true);
-                    }}
-                    className="pointer-events-auto flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-slate-950/88 hover:bg-emerald-500 hover:text-slate-950 border-[2.5px] border-emerald-400/80 shadow-[0_4px_0_#020617] text-emerald-300 font-display text-xs font-extrabold uppercase cursor-pointer transition-colors"
-                  >
-                    <Ticket className="w-4 h-4" />
-                    <span>Gift Code</span>
-                  </button>
-                </div>
-
-                {/* Bottom overlay flanking the 3D hero feet — leaving center 100% open */}
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                  {/* Left: Hero Identity Badge */}
-                  <div className="pointer-events-auto flex items-center gap-3 p-2.5 pr-4 rounded-2xl bg-slate-950/88 border-[3px] border-slate-950 shadow-[0_5px_0_#020617] max-w-[330px]">
-                    <HeroEmblem hero={activeHero} size="md" />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="px-1.5 py-0.5 rounded text-[9px] font-display font-extrabold uppercase text-slate-950"
-                          style={{ backgroundColor: rarityInfo.hex }}
-                        >
-                          {rarityInfo.label}
-                        </span>
-                        <span
-                          className="px-1.5 py-0.5 rounded text-[9px] font-display font-extrabold uppercase text-white"
-                          style={{ backgroundColor: HERO_CLASS_COLOR[activeHero.heroClass] }}
-                        >
-                          {activeHero.heroClass}
-                        </span>
-                        <span className="font-display text-xs font-extrabold text-amber-300">LV {activeLevel}</span>
-                      </div>
-                      <h1 className="font-display text-3xl font-extrabold italic uppercase leading-none mt-1 frag-text-stroke truncate">
-                        {activeHero.name}
-                      </h1>
-                      <div className="text-[11px] font-semibold text-sky-200 truncate">
-                        {activeHero.weaponName} · <span className="text-amber-300">{activeHero.abilityName}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right: Mode Pill + Giant Play Button */}
-                  <div className="pointer-events-auto flex items-stretch gap-2.5 self-end">
-                    <button
-                      type="button"
-                      onClick={() => setNavTab('battle')}
-                      className="flex flex-col items-center justify-center px-4 py-2 rounded-2xl bg-slate-950/90 hover:bg-slate-900 border-[3px] border-sky-400/70 shadow-[0_5px_0_#020617] cursor-pointer"
-                    >
-                      <span className="text-[10px] font-bold uppercase text-sky-300">Mode</span>
-                      <span className="font-display text-sm md:text-base font-extrabold italic uppercase whitespace-nowrap">
-                        {selectedMode === 'classic' ? '4v4 Classic' : selectedMode === 'suddendeath' ? '2x Mayhem' : 'Practice'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStartBattle()}
-                      className="flex items-center justify-center gap-2 px-8 md:px-12 py-3 rounded-2xl bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#f59e0b] hover:brightness-105 border-[4px] border-slate-950 shadow-[0_6px_0_#020617] active:translate-y-1 transition-transform cursor-pointer"
-                    >
-                      <Play className="w-6 h-6 fill-slate-950 text-slate-950" />
-                      <span className="font-display text-3xl md:text-4xl font-extrabold italic uppercase text-slate-950 tracking-wide leading-none">
-                        BATTLE
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ===== HEROES: IMMERSIVE 3D SHOWCASE + COLLECTION & UPGRADE ===== */}
-            {navTab === 'heroes' && (
-              <div className="w-full h-full flex flex-col lg:flex-row items-stretch justify-between gap-3 py-2 overflow-hidden">
-                {/* Left/Top: Transparent controls over live 3D rotating hero */}
-                <div className="flex-1 flex flex-col justify-between min-h-[190px] pointer-events-none">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <div className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-950/88 border border-white/20 text-[10px] font-display font-bold uppercase tracking-wider text-amber-300">
-                      <Rotate3D className="w-3.5 h-3.5" />
-                      <span>Drag 360° · Scroll Zoom</span>
-                    </div>
-                    {(
-                      [
-                        { id: 'idle', label: 'Idle' },
-                        { id: 'shoot', label: 'Fire' },
-                        { id: 'ability', label: 'Ability' },
-                        { id: 'victory', label: 'Victory' },
-                        { id: 'defeat', label: 'Defeat' },
-                        { id: 'inspect', label: 'Inspect' },
-                      ] as const
-                    ).map((pose) => (
-                      <button
-                        key={pose.id}
-                        type="button"
-                        onClick={() => {
-                          setPoseMode(pose.id);
-                          if (pose.id === 'inspect') setCameraPreset('inspect');
-                        }}
-                        className={`pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10px] font-display font-extrabold uppercase cursor-pointer transition-colors ${
-                          poseMode === pose.id
-                            ? 'bg-amber-400 text-slate-950 border-slate-950'
-                            : 'bg-slate-950/88 text-white border-white/20 hover:border-amber-300'
-                        }`}
-                      >
-                        <span>{pose.label}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Camera Angle Presets */}
-                  <div className="pointer-events-auto self-start flex items-center gap-1 p-1 rounded-xl bg-slate-950/88 border-2 border-slate-950 shadow-[0_3px_0_#020617]">
-                    {(
-                      [
-                        { id: 'hero', label: 'Hero' },
-                        { id: 'closeup', label: 'Close-Up' },
-                        { id: 'inspect', label: 'Weapon' },
-                        { id: 'side', label: 'Side' },
-                        { id: 'back', label: 'Back' },
-                      ] as const
-                    ).map((cam) => (
-                      <button
-                        key={cam.id}
-                        type="button"
-                        onClick={() => {
-                          setCameraPreset(cam.id);
-                          if (cam.id === 'inspect') setPoseMode('inspect');
-                        }}
-                        className={`px-2.5 py-1 rounded-lg font-display text-[11px] font-extrabold uppercase cursor-pointer transition-colors ${
-                          cameraPreset === cam.id ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
-                        }`}
-                      >
-                        {cam.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Right: Sleek Hero Inspector & Collection Grid */}
-                <aside className="pointer-events-auto w-full lg:w-[405px] max-h-[56vh] lg:max-h-full rounded-3xl bg-slate-950/92 border-[3px] border-slate-950 shadow-[0_10px_0_#020617] p-4 flex flex-col gap-3 overflow-y-auto">
-                  {/* Selected Hero Header */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className="px-2 py-0.5 rounded text-[10px] font-display font-extrabold uppercase text-slate-950"
-                          style={{ backgroundColor: rarityInfo.hex }}
-                        >
-                          {rarityInfo.label}
-                        </span>
-                        <span
-                          className="px-2 py-0.5 rounded text-[10px] font-display font-extrabold uppercase text-white"
-                          style={{ backgroundColor: HERO_CLASS_COLOR[activeHero.heroClass] }}
-                        >
-                          {activeHero.heroClass}
-                        </span>
-                        {activeUnlocked && (
-                          <span className="font-display text-xs font-extrabold text-amber-300">LV {activeLevel}</span>
-                        )}
-                      </div>
-                      <h2 className="font-display text-3xl font-extrabold italic uppercase leading-none mt-1 frag-text-stroke">
-                        {activeHero.name}
-                      </h2>
-                      <p className="text-[11px] text-sky-200 mt-0.5">{activeHero.personality}</p>
-                    </div>
-                    <HeroEmblem hero={activeHero} size="md" />
-                  </div>
-
-                  {/* Stats */}
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-                    {[
-                      { label: 'HP', val: Math.round(activeHero.hp * lvlBonus), max: 320, col: '#22c55e' },
-                      { label: 'DMG', val: Math.round(activeHero.damage * lvlBonus), max: 90, col: '#ef4444' },
-                      { label: 'Speed', val: Math.round(activeHero.speed * 10), max: 140, col: '#38bdf8' },
-                      { label: 'Range', val: activeHero.range, max: 130, col: '#c084fc' },
-                    ].map((s) => (
-                      <div key={s.label}>
-                        <div className="flex justify-between text-[10px] font-bold uppercase text-slate-300">
-                          <span>{s.label}</span>
-                          <span className="text-white tabular-nums">{s.val}</span>
-                        </div>
-                        <div className="h-2 rounded-full bg-slate-800 overflow-hidden mt-0.5">
-                          <div className="h-full rounded-full" style={{ width: `${Math.min(100, (s.val / s.max) * 100)}%`, backgroundColor: s.col }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Weapon, Ability & Ultimate Details */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="p-2.5 rounded-xl bg-slate-900 border border-amber-400/25">
-                      <div className="text-[9px] font-bold uppercase text-amber-300">Weapon · {activeHero.weaponType}</div>
-                      <div className="font-display text-sm font-extrabold uppercase leading-tight truncate mt-0.5">{activeHero.weaponName}</div>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-slate-900 border border-sky-400/25">
-                      <div className="text-[9px] font-bold uppercase text-sky-300">Ability (E)</div>
-                      <div className="font-display text-sm font-extrabold uppercase leading-tight truncate mt-0.5">{activeHero.abilityName}</div>
-                      <div className="text-[9px] text-slate-400 leading-snug mt-0.5 line-clamp-2">{activeHero.abilityDesc}</div>
-                    </div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-slate-900 border border-amber-400/45 flex items-start gap-2">
-                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <div className="text-[9px] font-bold uppercase text-amber-300">Ultimate (U) · {activeHero.ultimateName}</div>
-                      <div className="text-[10px] text-slate-200 leading-snug mt-0.5">{activeHero.ultimateDesc}</div>
-                    </div>
-                  </div>
-
-                  {/* Unlock / Upgrade / Equip Action */}
-                  {activeUnlocked ? (
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleUpgradeHero(activeHero.id)}
-                        disabled={profile.coins < getUpgradeCost(activeLevel)}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-800 disabled:text-slate-400 text-slate-950 border-2 border-slate-950 font-display text-base font-extrabold uppercase cursor-pointer"
-                      >
-                        <ArrowUpCircle className="w-4 h-4" />
-                        <span>Upgrade · {getUpgradeCost(activeLevel)}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleStartBattle()}
-                        className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 border-2 border-slate-950 font-display text-base font-extrabold italic uppercase cursor-pointer"
-                      >
-                        Play
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleUnlockHero(activeHero.id)}
-                      className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 hover:brightness-105 text-slate-950 border-2 border-slate-950 font-display text-lg font-extrabold uppercase cursor-pointer"
-                    >
-                      <Lock className="w-4 h-4" />
-                      <span>
-                        Unlock · {activeHero.unlockCoins ? `${activeHero.unlockCoins} Coins` : `${activeHero.unlockGems} Gems`}
-                      </span>
-                    </button>
-                  )}
-
-                  {/* Class Filter Chips */}
-                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                    {(['All', 'Assault', 'Tank', 'Sniper', 'Support', 'Specialist'] as const).map((cls) => (
-                      <button
-                        key={cls}
-                        type="button"
-                        onClick={() => setRoleFilter(cls)}
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-display font-extrabold uppercase shrink-0 cursor-pointer border ${
-                          roleFilter === cls
-                            ? 'bg-sky-400 text-slate-950 border-slate-950'
-                            : 'bg-slate-900 text-slate-300 border-white/10 hover:border-white/30'
-                        }`}
-                      >
-                        {cls}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Hero Collection Cards (1:1 Reference Portraits & Rarity Borders) */}
-                  <div className="grid grid-cols-3 gap-2">
-                    {filteredHeroes.map((h) => {
-                      const unlocked = roster.unlockedHeroIds.includes(h.id);
-                      const isSel = h.id === activeHero.id;
-                      const hRarity = RARITY_COLORS[h.rarity];
-                      return (
-                        <button
-                          key={h.id}
-                          type="button"
-                          onClick={() => handleSelectHero(h.id)}
-                          className={`group relative h-[126px] rounded-2xl border-[2.5px] overflow-hidden cursor-pointer text-left transition-transform ${
-                            isSel ? 'scale-[1.04] ring-2 ring-amber-300' : 'hover:scale-[1.02]'
-                          }`}
-                          style={{
-                            borderColor: isSel ? '#facc15' : hRarity.hex,
-                            background: `linear-gradient(155deg, ${h.cardGradFrom} 0%, ${h.cardGradTo} 100%)`,
-                            boxShadow: isSel ? `0 0 18px ${hRarity.glow}` : '0 4px 0 #020617',
-                          }}
-                        >
-                          <img
-                            src={h.portraitUrl}
-                            alt={h.name}
-                            draggable={false}
-                            className={`w-full h-full object-cover object-top select-none pointer-events-none ${
-                              !unlocked ? 'grayscale opacity-65' : ''
-                            }`}
-                          />
-                          <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent" />
-                          <div className="absolute top-1 left-1 right-1 flex items-center justify-between gap-1">
-                            <span
-                              className="px-1 py-0.5 rounded text-[8px] font-display font-extrabold uppercase text-slate-950 leading-none"
-                              style={{ backgroundColor: hRarity.hex }}
-                            >
-                              {unlocked ? `LV ${roster.heroLevels[h.id] ?? 1}` : 'LOCK'}
-                            </span>
-                          </div>
-                          {!unlocked && (
-                            <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-950/85 border border-amber-400 flex items-center justify-center">
-                              <Lock className="w-3.5 h-3.5 text-amber-300" />
-                            </span>
-                          )}
-                          <div className="absolute inset-x-1.5 bottom-1">
-                            <div className="font-display text-xs font-extrabold uppercase italic leading-none text-white truncate drop-shadow">
-                              {h.name}
-                            </div>
-                            <div
-                              className="text-[8px] font-bold uppercase leading-tight mt-0.5 truncate"
-                              style={{ color: HERO_CLASS_COLOR[h.heroClass] }}
-                            >
-                              {h.heroClass}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </aside>
-              </div>
-            )}
-
-            {/* ===== BATTLE MODES ===== */}
-            {navTab === 'battle' && (
-              <div className="pointer-events-auto w-full max-w-4xl max-h-full overflow-y-auto p-3">
-                <div className="text-center mb-4">
-                  <h2 className="font-display text-4xl font-extrabold italic uppercase frag-text-stroke">Choose Arena Mode</h2>
-                  <p className="text-xs text-sky-200 mt-1">
-                    Active prototype runs real-time 4v4 AI arena matches on Solaris Stadium (5v5 online servers on roadmap).
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {[
-                    { id: 'classic' as MatchMode, title: 'Classic Arena', sub: 'Team Objective', desc: 'Destroy enemy bunkers and shatter the Base Core to earn trophies.', grad: 'from-sky-600 to-blue-900' },
-                    { id: 'suddendeath' as MatchMode, title: '2x Mayhem', sub: 'High-Speed Damage', desc: 'Double weapon and ability power. Fast eliminations and nonstop action.', grad: 'from-rose-600 to-orange-800' },
-                    { id: 'practice' as MatchMode, title: 'Practice Range', sub: 'Zero Risk', desc: 'Test hero weapons, jump pads, physics projectiles, and quick switching.', grad: 'from-emerald-600 to-teal-900' },
-                  ].map((m) => (
-                    <div key={m.id} className={`flex flex-col justify-between p-5 rounded-3xl bg-gradient-to-br ${m.grad} border-[3px] border-slate-950 shadow-[0_8px_0_#020617]`}>
-                      <div>
-                        <span className="text-[10px] font-display font-extrabold uppercase tracking-wider text-amber-300">{m.sub}</span>
-                        <h3 className="font-display text-3xl font-extrabold italic uppercase mt-0.5 frag-text-stroke">{m.title}</h3>
-                        <p className="text-xs text-white/90 mt-2">{m.desc}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleStartBattle(m.id)}
-                        className="mt-5 w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 border-[3px] border-slate-950 font-display text-xl font-extrabold italic uppercase shadow-[0_4px_0_#020617] cursor-pointer"
-                      >
-                        Deploy
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* ===== SHOP ===== */}
-            {navTab === 'shop' && (
-              <div className="pointer-events-auto w-full max-w-3xl max-h-full overflow-y-auto p-3 flex flex-col gap-4">
-                <h2 className="font-display text-4xl font-extrabold italic uppercase text-center frag-text-stroke">FRAGGO Armory Shop</h2>
-                <div className="p-5 rounded-3xl bg-slate-950/92 border-[3px] border-amber-400 shadow-[0_7px_0_#020617] flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-300 to-orange-500 border-2 border-slate-950 flex items-center justify-center shrink-0">
-                      <Gift className="w-8 h-8 text-slate-950" />
-                    </div>
-                    <div>
-                      <div className="font-display text-2xl font-extrabold italic uppercase">Free Daily Supply Crate</div>
-                      <div className="text-xs text-slate-300">+150 Coins · +10 Gems for unlocking & upgrading heroes</div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!dailyAvailable}
-                    onClick={handleClaimDaily}
-                    className={`px-6 py-2.5 rounded-xl border-2 border-slate-950 font-display text-lg font-extrabold uppercase cursor-pointer disabled:opacity-50 ${
-                      dailyAvailable ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950' : 'bg-slate-800 text-slate-400'
-                    }`}
-                  >
-                    {dailyAvailable ? 'Claim Free' : 'Claimed'}
-                  </button>
-                </div>
-
-                <div className="p-5 rounded-3xl bg-slate-950/92 border-[3px] border-emerald-400 shadow-[0_7px_0_#020617] flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-300 to-cyan-500 border-2 border-slate-950 flex items-center justify-center shrink-0">
-                      <Ticket className="w-8 h-8 text-slate-950" />
-                    </div>
-                    <div>
-                      <div className="font-display text-2xl font-extrabold italic uppercase">Redeem Promo Codes</div>
-                      <div className="text-xs text-slate-300">Demo codes: FRAGGO · FREESKIN · SOLARIS</div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCodeError('');
-                      setShowGiftModal(true);
-                    }}
-                    className="px-6 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 border-2 border-slate-950 font-display text-lg font-extrabold uppercase cursor-pointer"
-                  >
-                    Enter Code
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* ===== CLAN ===== */}
-            {navTab === 'clan' && (
-              <div className="pointer-events-auto w-full max-w-3xl max-h-full overflow-y-auto p-3">
-                <div className="p-6 rounded-3xl bg-slate-950/92 border-[3px] border-sky-400 shadow-[0_8px_0_#020617]">
-                  <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-sky-500 border-2 border-slate-950 flex items-center justify-center">
-                      <Shield className="w-8 h-8 text-white" />
-                    </div>
-                    <div>
-                      <h2 className="font-display text-3xl font-extrabold italic uppercase leading-none">Solaris Vanguard</h2>
-                      <div className="text-xs text-sky-300 font-bold mt-1">Local Squad Clan · {roster.unlockedHeroIds.length}/{FRAGGO_HEROES.length} Heroes Active</div>
-                    </div>
-                  </div>
-                  <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {FRAGGO_HEROES.filter((h) => roster.unlockedHeroIds.includes(h.id)).map((h) => (
-                      <div key={h.id} className="p-3 rounded-2xl bg-slate-900 border border-white/10 flex flex-col items-center">
-                        <HeroEmblem hero={h} size="md" />
-                        <span className="font-display text-sm font-extrabold uppercase mt-2">{h.name}</span>
-                        <span className="text-[10px] text-amber-300 font-bold">{h.heroClass} · LV {roster.heroLevels[h.id] ?? 1}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ===== PROFILE ===== */}
-            {navTab === 'profile' && (
-              <div className="pointer-events-auto w-full max-w-3xl max-h-full overflow-y-auto p-3 flex flex-col gap-4">
-                <div className="p-5 rounded-3xl bg-slate-950/92 border-[3px] border-amber-400 shadow-[0_8px_0_#020617] flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <HeroEmblem hero={activeHero} size="lg" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Crown className="w-4 h-4 text-amber-400" />
-                        <span className="font-display text-sm font-extrabold uppercase text-amber-300">{rankTier} League</span>
-                      </div>
-                      <h2 className="font-display text-3xl font-extrabold italic uppercase leading-none mt-1">Pilot LV {playerLevel}</h2>
-                      <div className="text-xs text-sky-300 mt-1">Lead Hero: {activeHero.name} ({activeHero.heroClass})</div>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-display text-4xl font-extrabold text-amber-400 tabular-nums leading-none">{profile.trophies}</div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Trophies</div>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {[
-                    { label: 'Wins', val: profile.wins, color: 'text-emerald-400' },
-                    { label: 'Matches', val: profile.matches, color: 'text-sky-400' },
-                    { label: 'Best Score', val: profile.bestScore, color: 'text-amber-400' },
-                    { label: 'Total KOs', val: profile.totalElims, color: 'text-rose-400' },
-                  ].map((s) => (
-                    <div key={s.label} className="p-4 rounded-2xl bg-slate-950/92 border-[3px] border-slate-950 shadow-[0_5px_0_#020617] text-center">
-                      <div className={`font-display text-4xl font-extrabold tabular-nums ${s.color}`}>{s.val}</div>
-                      <div className="text-[11px] font-bold uppercase text-slate-400 mt-1">{s.label}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </main>
-
-          {/* ---------- BOTTOM NAVIGATION (Home · Heroes · Battle · Shop · Clan · Profile) ---------- */}
-          <nav className="pointer-events-auto relative z-30 flex items-stretch justify-center bg-slate-950/95 border-t-[3px] border-slate-800 px-1 sm:px-4">
-            {(
-              [
-                { id: 'home', label: 'Home', icon: Home },
-                { id: 'heroes', label: 'Heroes', icon: Sparkles },
-                { id: 'battle', label: 'Battle', icon: Swords },
-                { id: 'shop', label: 'Shop', icon: ShoppingBag },
-                { id: 'clan', label: 'Clan', icon: Users },
-                { id: 'profile', label: 'Profile', icon: User },
-              ] as const
-            ).map((t) => {
-              const Icon = t.icon;
-              const active = navTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setNavTab(t.id);
-                    engineRef.current?.playUiSwitch();
-                  }}
-                  className={`flex-1 max-w-[140px] flex flex-col items-center justify-center gap-0.5 py-2 px-1 transition-colors cursor-pointer border-t-[3px] ${
-                    active
-                      ? 'border-amber-400 bg-gradient-to-b from-amber-400/20 to-transparent text-amber-300'
-                      : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-900'
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />
-                  <span className="font-display text-[11px] sm:text-xs font-extrabold uppercase italic tracking-wide">
-                    {t.label}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* ---------- POPUP: DAILY MISSIONS ---------- */}
-          {showMissions && (
-            <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(2,6,23,0.85)' }}>
-              <div className="relative w-full max-w-md rounded-3xl bg-slate-900 border-[4px] border-slate-950 p-5 shadow-[0_12px_0_#020617]">
-                <button onClick={() => setShowMissions(false)} className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-slate-950 border-2 border-slate-700 flex items-center justify-center cursor-pointer">
-                  <X className="w-4 h-4" />
-                </button>
-                <h2 className="font-display text-3xl font-extrabold italic uppercase frag-text-stroke">Daily Missions</h2>
-                <div className="mt-4 flex flex-col gap-2.5">
-                  {DAILY_MISSIONS.map((m) => {
-                    const cur = m.getCurrent(profile);
-                    const done = cur >= m.goal;
-                    const claimed = roster.claimedMissions.includes(m.id);
-                    return (
-                      <div key={m.id} className="p-3 rounded-2xl bg-slate-950 border-2 border-slate-800 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-display text-base font-extrabold uppercase">{m.title}</div>
-                          <div className="text-[11px] text-amber-300 font-bold tabular-nums">
-                            {Math.min(cur, m.goal)}/{m.goal} · +{m.coins} Coins · +{m.gems} Gems
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={!done || claimed}
-                          onClick={() => handleClaimMission(m)}
-                          className={`px-3 py-1.5 rounded-xl font-display text-xs font-extrabold uppercase border-2 border-slate-950 cursor-pointer disabled:cursor-default ${
-                            claimed ? 'bg-slate-800 text-emerald-400' : done ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-500'
-                          }`}
-                        >
-                          {claimed ? <Check className="w-4 h-4" /> : done ? 'Claim' : 'In Progress'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ---------- POPUP: NOTIFICATIONS ---------- */}
-          {showNotifications && (
-            <div className="pointer-events-auto fixed top-16 right-4 z-50 w-72 rounded-2xl bg-slate-950 border-[3px] border-sky-400/70 shadow-[0_8px_0_#020617] p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="font-display text-lg font-extrabold uppercase text-sky-300">Alerts</span>
-                <button onClick={() => setShowNotifications(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
-              </div>
-              <div className="flex flex-col gap-2 text-xs">
-                {dailyAvailable && <div className="p-2 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200">Free Daily Supply Crate is ready in Shop!</div>}
-                {readyMissionsCount > 0 && <div className="p-2 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200">{readyMissionsCount} Daily Mission reward(s) ready!</div>}
-                <div className="p-2 rounded-lg bg-slate-900 border border-white/10 text-slate-300">Season 1: Try redeeming code <strong className="text-amber-300">FRAGGO</strong> for bonus rewards.</div>
-              </div>
-            </div>
-          )}
-
-          {/* ---------- POPUP: GIFT CODE ---------- */}
-          {showGiftModal && (
-            <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(2,6,23,0.85)' }}>
-              <div className="relative w-full max-w-md rounded-3xl bg-slate-900 border-[4px] border-slate-950 p-6 shadow-[0_12px_0_#020617]">
-                <button onClick={() => setShowGiftModal(false)} className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-slate-950 border-2 border-slate-700 flex items-center justify-center cursor-pointer">
-                  <X className="w-4 h-4" />
-                </button>
-                <h2 className="font-display text-2xl font-extrabold italic uppercase frag-text-stroke">Redeem Gift Code</h2>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    handleRedeemCode(codeInput);
-                  }}
-                  className="mt-4 flex gap-2"
-                >
-                  <input
-                    type="text"
-                    value={codeInput}
-                    onChange={(e) => {
-                      setCodeInput(e.target.value.toUpperCase());
-                      if (codeError) setCodeError('');
-                    }}
-                    placeholder="FRAGGO / FREESKIN / SOLARIS"
-                    className="flex-1 px-3 py-2.5 rounded-xl bg-slate-950 border-2 border-slate-700 focus:border-amber-400 outline-none font-display text-base font-bold uppercase text-white"
-                  />
-                  <button type="submit" className="px-5 py-2.5 rounded-xl bg-amber-400 text-slate-950 border-2 border-slate-950 font-display text-lg font-extrabold uppercase cursor-pointer">
-                    Claim
-                  </button>
-                </form>
-                {codeError && <div className="mt-2 text-xs font-bold text-rose-400">{codeError}</div>}
-              </div>
-            </div>
-          )}
-
-          {/* ---------- POPUP: SETTINGS ---------- */}
-          {showSettings && (
-            <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(2,6,23,0.85)' }}>
-              <div className="relative w-full max-w-sm rounded-3xl bg-slate-900 border-[4px] border-slate-950 p-6 shadow-[0_12px_0_#020617]">
-                <button
-                  onClick={() => setShowSettings(false)}
-                  className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-slate-950 border-2 border-slate-700 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-                <h2 className="font-display text-2xl font-extrabold italic uppercase frag-text-stroke">Settings</h2>
-                <div className="mt-5 flex flex-col gap-4">
-                  <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950 border-2 border-slate-800">
-                    <span className="font-display text-sm font-extrabold uppercase">Sound Effects</span>
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.toggleMute()}
-                      className={`px-3 py-1 rounded-xl font-display text-xs font-extrabold uppercase border-2 border-slate-950 cursor-pointer flex items-center gap-1.5 ${
-                        hud?.muted ? 'bg-rose-500 text-white' : 'bg-emerald-400 text-slate-950'
-                      }`}
-                    >
-                      {hud?.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                      {hud?.muted ? 'Muted' : 'ON'}
-                    </button>
-                  </div>
-
-                  <div className="p-3 rounded-2xl bg-slate-950 border-2 border-slate-800">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-display text-sm font-extrabold uppercase">Aim Sensitivity</span>
-                      <span className="font-display text-sm font-extrabold text-amber-300 tabular-nums">{sensitivity.toFixed(1)}×</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={2.2}
-                      step={0.1}
-                      value={sensitivity}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value);
-                        setSensitivity(val);
-                        engineRef.current?.setSensitivity(val);
-                      }}
-                      className="w-full accent-amber-400 cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950 border-2 border-slate-800">
-                    <span className="font-display text-sm font-extrabold uppercase">Auto-Fire</span>
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.toggleAutoFire()}
-                      className={`px-3 py-1 rounded-xl font-display text-xs font-extrabold uppercase border-2 border-slate-950 cursor-pointer ${
-                        hud?.autoFire ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'
-                      }`}
-                    >
-                      {hud?.autoFire ? 'ON' : 'OFF'}
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950 border-2 border-slate-800">
-                    <span className="font-display text-sm font-extrabold uppercase">Camera View</span>
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.toggleCameraMode()}
-                      className="px-3 py-1 rounded-xl bg-sky-400 text-slate-950 font-display text-xs font-extrabold uppercase border-2 border-slate-950 cursor-pointer"
-                    >
-                      {hud?.cameraMode === 'first' ? 'First-Person (1P)' : 'Third-Person (3P)'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        <FraggoLobbyOverlay
+          profile={profile}
+          roster={roster}
+          lobby={lobby}
+          navTab={navTab}
+          setNavTab={setNavTab}
+          roleFilter={roleFilter}
+          setRoleFilter={setRoleFilter}
+          cameraPreset={cameraPreset}
+          setCameraPreset={setCameraPreset}
+          poseMode={poseMode}
+          setPoseMode={setPoseMode}
+          selectedMode={selectedMode}
+          setSelectedMode={setSelectedMode}
+          muted={Boolean(hud?.muted)}
+          autoFire={Boolean(hud?.autoFire)}
+          cameraMode={hud?.cameraMode ?? 'third'}
+          sensitivity={sensitivity}
+          setSensitivity={(v) => {
+            setSensitivity(v);
+            engineRef.current?.setSensitivity(v);
+          }}
+          onToggleMute={() => engineRef.current?.toggleMute()}
+          onToggleAutoFire={() => engineRef.current?.toggleAutoFire()}
+          onToggleCameraMode={() => engineRef.current?.toggleCameraMode()}
+          onPlayUiSound={() => engineRef.current?.playUiSwitch()}
+          onSelectHero={handleSelectHero}
+          onUnlockHero={handleUnlockHero}
+          onUpgradeHero={handleUpgradeHero}
+          onStartBattle={handleStartBattle}
+          onClaimDaily={handleClaimDaily}
+          onClaimFreeChest={handleClaimFreeChest}
+          onClaimMission={handleClaimMission}
+          onRedeemCode={handleRedeemCode}
+          onStartChestUnlock={handleStartChestUnlock}
+          onGemOpenChest={handleGemOpenChest}
+          onOpenReadyChest={handleOpenReadyChest}
+          onBuyShopChest={handleBuyShopChest}
+          onBuyCardDeal={handleBuyCardDeal}
+          onExchangeGemsForCoins={handleExchangeGemsForCoins}
+          onSwapDeckSlot={handleSwapDeckSlot}
+          onSetLeadHero={handleSelectHero}
+          onClaimGiftsTier={handleClaimGiftsTier}
+          onClaimTrophyTier={handleClaimTrophyTier}
+          onClaimSeasonTier={handleClaimSeasonTier}
+          onClaimClubChest={handleClaimClubChest}
+          onUpdatePlayerName={(name) => {
+            updateLobby({ ...lobby, playerName: name });
+            showToast(`Name updated to ${name}!`);
+          }}
+          chestReveal={chestReveal}
+          onCloseChestReveal={() => setChestReveal(null)}
+          toast={toast}
+          showMissions={showMissions}
+          setShowMissions={setShowMissions}
+          showNotifications={showNotifications}
+          setShowNotifications={setShowNotifications}
+          showGiftModal={showGiftModal}
+          setShowGiftModal={setShowGiftModal}
+          showSettings={showSettings}
+          setShowSettings={setShowSettings}
+          codeInput={codeInput}
+          setCodeInput={setCodeInput}
+          codeError={codeError}
+          setCodeError={setCodeError}
+        />
       )}
 
       {/* ==================== PAUSE MODAL ==================== */}
       {phase === 'paused' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/65 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-slate-900 border-[4px] border-slate-950 shadow-[0_10px_0_#0f172a] p-6 text-center">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/65 p-3">
+          <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl bg-slate-900 border-[4px] border-slate-950 shadow-[0_10px_0_#0f172a] p-5 sm:p-6 short:p-4 text-center">
             <h2 className="font-display text-4xl font-extrabold italic uppercase frag-text-stroke">Paused</h2>
             <p className="text-sm text-sky-300 font-semibold mt-2 tabular-nums">
               {hud ? `Score ${hud.blueScore} - ${hud.redScore} · ${formatClock(hud.timeRemaining)} left` : ''}
@@ -1768,8 +1506,8 @@ export default function App() {
 
       {/* ==================== VICTORY / DEFEAT MODAL ==================== */}
       {(phase === 'victory' || phase === 'defeat') && hud && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/72 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-slate-900 border-[4px] border-slate-950 shadow-[0_10px_0_#0f172a] p-7 text-center">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/72 p-3">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl bg-slate-900 border-[4px] border-slate-950 shadow-[0_10px_0_#0f172a] p-5 sm:p-7 text-center">
             <h2 className={`font-display text-6xl font-extrabold italic uppercase frag-text-stroke ${phase === 'victory' ? 'text-amber-400' : 'text-rose-400'}`}>
               {phase === 'victory' ? 'Victory!' : 'Defeat'}
             </h2>

@@ -1,18 +1,17 @@
 import type { CardRarity, HeroClassId } from './types';
 
-export type HeroRoleClass = 'Assault' | 'Tank' | 'Sniper' | 'Support' | 'Specialist';
+export type HeroRoleClass =
+  | 'Assault'
+  | 'Tank'
+  | 'Sniper'
+  | 'Support'
+  | 'Specialist'
+  | 'Engineer';
 
 /**
- * Single source of truth for ALL 6 FRAGGO heroes, mapped 1:1 to the user's
- * provided reference character sheets stored in /public/assets/heroes/.
+ * Single source of truth for the official 6-hero FRAGGO roster.
  */
-export type FraggoHeroId =
-  | 'dan'
-  | 'vlad'
-  | 'longshot'
-  | 'slimer'
-  | 'baron'
-  | 'brutus';
+export type FraggoHeroId = 'ranger' | 'titan' | 'vex' | 'luna' | 'bolt' | 'drake';
 
 export interface FraggoHeroSpec {
   id: FraggoHeroId;
@@ -25,6 +24,7 @@ export interface FraggoHeroSpec {
   weaponType: string;
   abilityName: string;
   abilityDesc: string;
+  abilityIcon: 'flame' | 'shield' | 'crosshair' | 'heart' | 'zap' | 'wrench';
   ultimateName: string;
   ultimateDesc: string;
   hp: number;
@@ -42,244 +42,249 @@ export interface FraggoHeroSpec {
   emissiveNum: number;
   cardGradFrom: string;
   cardGradTo: string;
-  /** Exact matching reference portrait & art from /public/assets/heroes/ */
   portraitUrl: string;
   artUrl: string;
   hasGun: boolean;
   defaultUnlocked: boolean;
   unlockCoins?: number;
   unlockGems?: number;
-  /** Maps directly to the playable combat kit in FragEngine */
   engineClass: HeroClassId;
   heightScale: number;
 }
 
 export const FRAGGO_HEROES: FraggoHeroSpec[] = [
   {
-    id: 'dan',
-    name: 'Dan',
-    tagline: 'Dual Blaster Champion',
+    id: 'ranger',
+    name: 'RANGER',
+    tagline: 'Tactical Flame Striker',
     heroClass: 'Assault',
-    rarity: 'rare',
-    personality: 'Three-time championship icon rocking sunglasses, red #10 jacket, and twin rapid blasters.',
-    weaponName: 'Dual Red Blasters',
-    weaponType: 'Rapid Dual Pistols',
-    abilityName: 'Turbo Boost',
-    abilityDesc: 'Dashes forward at high speed and immediately restores 45 HP.',
-    ultimateName: 'Overdrive Barrage',
-    ultimateDesc: 'Unleashes 5s rapid-fire overdrive with boosted speed and golden aura.',
-    hp: 155,
-    damage: 32,
+    rarity: 'common',
+    personality: 'Athletic frontliner in a yellow-and-black tactical jacket with amber shades and a high-tempo assault rifle.',
+    weaponName: 'Viper Assault Rifle',
+    weaponType: 'Rapid Tactical Rifle',
+    abilityName: 'Flame Dash',
+    abilityDesc: 'Ignites forward in a fiery burst, dodging shots and restoring 35 HP.',
+    abilityIcon: 'flame',
+    ultimateName: 'Blazing Salvo',
+    ultimateDesc: 'Overheats rifle for 5s with faster fire rate, speed boost, and fiery aura.',
+    hp: 165,
+    damage: 20,
     speed: 11.4,
-    fireRate: 7.2,
-    range: 62,
-    primaryHex: '#dc2626',
-    secondaryHex: '#2563eb',
-    accentHex: '#facc15',
-    emissiveHex: '#fb923c',
-    primaryNum: 0xdc2626,
-    secondaryNum: 0x2563eb,
-    accentNum: 0xfacc15,
-    emissiveNum: 0xfb923c,
-    cardGradFrom: '#f97316',
-    cardGradTo: '#b91c1c',
-    portraitUrl: '/assets/heroes/dan_portrait.png',
-    artUrl: '/assets/heroes/dan_art.png',
-    hasGun: true,
-    defaultUnlocked: true,
-    engineClass: 'dan',
-    heightScale: 1.0,
-  },
-  {
-    id: 'vlad',
-    name: 'Vlad',
-    tagline: 'Immortal Winged Sniper',
-    heroClass: 'Sniper',
-    rarity: 'legendary',
-    personality: 'Immortal duelist with crimson bat wings, silver hair, and a life-draining scoped sniper rifle.',
-    weaponName: 'Vamp Sniper Rifle',
-    weaponType: 'Scoped Lifesteal Rail',
-    abilityName: 'Bat Float',
-    abilityDesc: 'Levitates above the battlefield while draining enemy health on every hit.',
-    ultimateName: 'Blood Nova',
-    ultimateDesc: 'Detonates a crimson drain wave that damages enemies and heals you.',
-    hp: 140,
-    damage: 42,
-    speed: 10.6,
-    fireRate: 1.9,
-    range: 92,
-    primaryHex: '#3b0764',
-    secondaryHex: '#0f172a',
-    accentHex: '#facc15',
-    emissiveHex: '#ec4899',
-    primaryNum: 0x3b0764,
-    secondaryNum: 0x0f172a,
-    accentNum: 0xfacc15,
-    emissiveNum: 0xec4899,
+    fireRate: 7.5,
+    range: 70,
+    primaryHex: '#facc15',
+    secondaryHex: '#18181b',
+    accentHex: '#22d3ee',
+    emissiveHex: '#f97316',
+    primaryNum: 0xfacc15,
+    secondaryNum: 0x18181b,
+    accentNum: 0x22d3ee,
+    emissiveNum: 0xf97316,
     cardGradFrom: '#facc15',
-    cardGradTo: '#be185d',
-    portraitUrl: '/assets/heroes/vlad_portrait.png',
-    artUrl: '/assets/heroes/vlad_art.png',
+    cardGradTo: '#b45309',
+    portraitUrl: '/assets/aistudio/image_f86994f0.png',
+    artUrl: '/assets/aistudio/image_f86994f0.png',
     hasGun: true,
     defaultUnlocked: true,
-    engineClass: 'vlad',
-    heightScale: 1.06,
-  },
-  {
-    id: 'longshot',
-    name: 'Long Shot',
-    tagline: 'Cyber Pirate Marksman',
-    heroClass: 'Sniper',
-    rarity: 'epic',
-    personality: 'Cyber pirate sniper wearing a tricorn hat, white fur cape, and gold eyepatch.',
-    weaponName: 'Pirate Rail Rifle',
-    weaponType: 'Long-Range Piercer',
-    abilityName: 'Wall Pierce',
-    abilityDesc: 'Fires an overcharged beam that punches straight through cover and shields.',
-    ultimateName: 'Broadside Volley',
-    ultimateDesc: 'Fires 3 piercing rail cannons simultaneously in a devastating fan.',
-    hp: 125,
-    damage: 58,
-    speed: 10.2,
-    fireRate: 1.35,
-    range: 112,
-    primaryHex: '#1e293b',
-    secondaryHex: '#b91c1c',
-    accentHex: '#f59e0b',
-    emissiveHex: '#facc15',
-    primaryNum: 0x1e293b,
-    secondaryNum: 0xb91c1c,
-    accentNum: 0xf59e0b,
-    emissiveNum: 0xfacc15,
-    cardGradFrom: '#7e22ce',
-    cardGradTo: '#d97706',
-    portraitUrl: '/assets/heroes/longshot_portrait.png',
-    artUrl: '/assets/heroes/longshot_art.png',
-    hasGun: true,
-    defaultUnlocked: true,
-    engineClass: 'longshot',
-    heightScale: 1.05,
-  },
-  {
-    id: 'slimer',
-    name: 'Slimer',
-    tagline: 'Hazmat Toxin Blaster',
-    heroClass: 'Specialist',
-    rarity: 'epic',
-    personality: 'Half-man, half-toxin scientist blasting bouncing green slime bombs from his hazmat rig.',
-    weaponName: 'Slime Cannon',
-    weaponType: 'Bouncing Splash Launcher',
-    abilityName: 'Toxic Barrage',
-    abilityDesc: 'Launches 3 bouncing toxin bombs that burst into slowing slime puddles.',
-    ultimateName: 'Biohazard Surge',
-    ultimateDesc: 'Lobs a 5-bomb toxic ring around the arena and restores 60 HP.',
-    hp: 195,
-    damage: 38,
-    speed: 9.6,
-    fireRate: 1.75,
-    range: 64,
-    primaryHex: '#f59e0b',
-    secondaryHex: '#ea580c',
-    accentHex: '#374151',
-    emissiveHex: '#22c55e',
-    primaryNum: 0xf59e0b,
-    secondaryNum: 0xea580c,
-    accentNum: 0x374151,
-    emissiveNum: 0x22c55e,
-    cardGradFrom: '#10b981',
-    cardGradTo: '#ca8a04',
-    portraitUrl: '/assets/heroes/slimer_portrait.png',
-    artUrl: '/assets/heroes/slimer_art.png',
-    hasGun: true,
-    defaultUnlocked: true,
-    engineClass: 'slimer',
+    engineClass: 'ranger',
     heightScale: 1.02,
   },
   {
-    id: 'baron',
-    name: 'Baron Voodoo',
-    tagline: 'Revive Hacker',
-    heroClass: 'Support',
-    rarity: 'legendary',
-    personality: 'Master hacker in a purple skull coat and feathered top hat who brings allies back to fight.',
-    weaponName: 'Voodoo Skull Staff',
-    weaponType: 'Hex Bolt Staff',
-    abilityName: 'Reanimate',
-    abilityDesc: 'Pulses emerald energy to heal nearby squadmates and boost speed.',
-    ultimateName: 'Hex Storm',
-    ultimateDesc: 'Channels a massive voodoo ring that heals allies and blasts enemies.',
-    hp: 165,
-    damage: 29,
-    speed: 10.6,
-    fireRate: 3.1,
-    range: 70,
-    primaryHex: '#7e22ce',
-    secondaryHex: '#1e293b',
-    accentHex: '#f8fafc',
-    emissiveHex: '#4ade80',
-    primaryNum: 0x7e22ce,
-    secondaryNum: 0x1e293b,
-    accentNum: 0xf8fafc,
-    emissiveNum: 0x4ade80,
-    cardGradFrom: '#7e22ce',
-    cardGradTo: '#16a34a',
-    portraitUrl: '/assets/heroes/baron_portrait.png',
-    artUrl: '/assets/heroes/baron_art.png',
+    id: 'titan',
+    name: 'TITAN',
+    tagline: 'Armored Juggernaut',
+    heroClass: 'Tank',
+    rarity: 'epic',
+    personality: 'Colossal warrior clad in heavy crimson-and-steel armor built to absorb fire and shatter enemy lines.',
+    weaponName: 'Siege Riot Cannon',
+    weaponType: 'Heavy Kinetic Blaster',
+    abilityName: 'Shield Smash',
+    abilityDesc: 'Raises heavy armor and slams forward with a shockwave knocking enemies back.',
+    abilityIcon: 'shield',
+    ultimateName: 'Juggernaut Rampage',
+    ultimateDesc: 'Gains massive iron armor, heals 80 HP, and unleashes a seismic slam.',
+    hp: 310,
+    damage: 44,
+    speed: 9.2,
+    fireRate: 2.1,
+    range: 34,
+    primaryHex: '#b91c1c',
+    secondaryHex: '#1f2937',
+    accentHex: '#ef4444',
+    emissiveHex: '#fb923c',
+    primaryNum: 0xb91c1c,
+    secondaryNum: 0x1f2937,
+    accentNum: 0xef4444,
+    emissiveNum: 0xfb923c,
+    cardGradFrom: '#dc2626',
+    cardGradTo: '#450a0a',
+    portraitUrl: '/assets/aistudio/image_4f05eba0.png',
+    artUrl: '/assets/aistudio/image_4f05eba0.png',
     hasGun: true,
     defaultUnlocked: true,
-    engineClass: 'baron',
-    heightScale: 1.04,
+    engineClass: 'titan',
+    heightScale: 1.16,
   },
   {
-    id: 'brutus',
-    name: 'Brutus',
-    tagline: 'Shackled Arena Tank',
-    heroClass: 'Tank',
-    rarity: 'rare',
-    personality: 'Colossal masked pit fighter wearing spiked iron wrist shackles and torn arena trunks.',
-    weaponName: 'Iron Gauntlets',
-    weaponType: 'Shockwave Chain Smash',
-    abilityName: 'Ground Slam',
-    abilityDesc: 'Unleashes a seismic shockwave that launches nearby enemies back.',
-    ultimateName: 'Titan Rampage',
-    ultimateDesc: 'Leap slams for massive AoE damage and gains 5s iron armor.',
-    hp: 280,
-    damage: 44,
-    speed: 9.4,
-    fireRate: 2.3,
-    range: 24,
-    primaryHex: '#e5b899',
-    secondaryHex: '#dc2626',
-    accentHex: '#f97316',
-    emissiveHex: '#fb7185',
-    primaryNum: 0xe5b899,
-    secondaryNum: 0xdc2626,
-    accentNum: 0xf97316,
-    emissiveNum: 0xfb7185,
-    cardGradFrom: '#ea580c',
-    cardGradTo: '#475569',
-    portraitUrl: '/assets/heroes/brute_portrait.png',
-    artUrl: '/assets/heroes/brute_art.png',
+    id: 'vex',
+    name: 'VEX',
+    tagline: 'Phantom Marksman',
+    heroClass: 'Sniper',
+    rarity: 'legendary',
+    personality: 'White-haired cybernetic sniper in a purple-and-black stealth suit wielding an ultra-precise rail rifle.',
+    weaponName: 'Eclipse Sniper Rifle',
+    weaponType: 'Precision Optic Rail',
+    abilityName: 'Tactical Scope',
+    abilityDesc: 'Locks on with a piercing rail shot that slices straight through cover.',
+    abilityIcon: 'crosshair',
+    ultimateName: 'Phantom Rail',
+    ultimateDesc: 'Fires a sweeping 3-beam precision rail volley across the entire arena.',
+    hp: 130,
+    damage: 64,
+    speed: 10.6,
+    fireRate: 1.35,
+    range: 120,
+    primaryHex: '#1e1b2e',
+    secondaryHex: '#581c87',
+    accentHex: '#c084fc',
+    emissiveHex: '#38bdf8',
+    primaryNum: 0x1e1b2e,
+    secondaryNum: 0x581c87,
+    accentNum: 0xc084fc,
+    emissiveNum: 0x38bdf8,
+    cardGradFrom: '#7e22ce',
+    cardGradTo: '#0f172a',
+    portraitUrl: '/assets/aistudio/image_0d3686ad.png',
+    artUrl: '/assets/aistudio/image_0d3686ad.png',
     hasGun: true,
     defaultUnlocked: true,
-    engineClass: 'brutus',
-    heightScale: 1.15,
+    engineClass: 'vex',
+    heightScale: 1.0,
+  },
+  {
+    id: 'luna',
+    name: 'LUNA',
+    tagline: 'Orbital Field Medic',
+    heroClass: 'Support',
+    rarity: 'rare',
+    personality: 'White-and-cyan futuristic combat medic paired with an autonomous healing drone to sustain her squad.',
+    weaponName: 'Pulse Med-Blaster',
+    weaponType: 'Rapid Cryo-Pulse',
+    abilityName: 'Healing Drone',
+    abilityDesc: 'Commands her drone to emit a healing cyan wave restoring nearby allies.',
+    abilityIcon: 'heart',
+    ultimateName: 'Team Recovery',
+    ultimateDesc: 'Triggers a full-squad radiant recovery pulse healing all allies & boosting speed.',
+    hp: 165,
+    damage: 24,
+    speed: 10.9,
+    fireRate: 4.5,
+    range: 68,
+    primaryHex: '#f1f5f9',
+    secondaryHex: '#0891b2',
+    accentHex: '#22d3ee',
+    emissiveHex: '#67e8f9',
+    primaryNum: 0xf1f5f9,
+    secondaryNum: 0x0891b2,
+    accentNum: 0x22d3ee,
+    emissiveNum: 0x67e8f9,
+    cardGradFrom: '#06b6d4',
+    cardGradTo: '#164e63',
+    portraitUrl: '/assets/aistudio/image_c1c8bdcf.png',
+    artUrl: '/assets/aistudio/image_c1c8bdcf.png',
+    hasGun: true,
+    defaultUnlocked: true,
+    engineClass: 'luna',
+    heightScale: 0.99,
+  },
+  {
+    id: 'bolt',
+    name: 'BOLT',
+    tagline: 'High-Voltage Specialist',
+    heroClass: 'Specialist',
+    rarity: 'epic',
+    personality: 'Electric-blue haired innovator sporting energized wing fins and a futuristic plasma rifle.',
+    weaponName: 'Volt Energy Cannon',
+    weaponType: 'Rapid Plasma Rifle',
+    abilityName: 'EMP Blast',
+    abilityDesc: 'Releases an electric shockwave damaging, knocking back, and disrupting foes.',
+    abilityIcon: 'zap',
+    ultimateName: 'Overvolt Storm',
+    ultimateDesc: 'Charges into electric overdrive firing rapid plasma bolts with a huge EMP nova.',
+    hp: 155,
+    damage: 28,
+    speed: 11.2,
+    fireRate: 5.4,
+    range: 72,
+    primaryHex: '#0f172a',
+    secondaryHex: '#2563eb',
+    accentHex: '#38bdf8',
+    emissiveHex: '#60a5fa',
+    primaryNum: 0x0f172a,
+    secondaryNum: 0x2563eb,
+    accentNum: 0x38bdf8,
+    emissiveNum: 0x60a5fa,
+    cardGradFrom: '#2563eb',
+    cardGradTo: '#0c4a6e',
+    portraitUrl: '/assets/aistudio/image_4f31cb20.png',
+    artUrl: '/assets/aistudio/image_4f31cb20.png',
+    hasGun: true,
+    defaultUnlocked: true,
+    engineClass: 'bolt',
+    heightScale: 1.03,
+  },
+  {
+    id: 'drake',
+    name: 'DRAKE',
+    tagline: 'Shadow Tech Engineer',
+    heroClass: 'Engineer',
+    rarity: 'legendary',
+    personality: 'Mysterious hooded engineer in violet-lined armor deploying autonomous turrets and proximity traps.',
+    weaponName: 'Void Tech Carbine',
+    weaponType: 'Precision Tech Rifle',
+    abilityName: 'Deployable Turret',
+    abilityDesc: 'Drops a live 3D auto-turret and a combat shock trap that ambush enemies.',
+    abilityIcon: 'wrench',
+    ultimateName: 'Apex Arsenal',
+    ultimateDesc: 'Deploys twin overcharged sentry turrets surrounded by combat shock traps.',
+    hp: 175,
+    damage: 30,
+    speed: 10.4,
+    fireRate: 4.0,
+    range: 76,
+    primaryHex: '#18181b',
+    secondaryHex: '#6b21a8',
+    accentHex: '#a855f7',
+    emissiveHex: '#d946ef',
+    primaryNum: 0x18181b,
+    secondaryNum: 0x6b21a8,
+    accentNum: 0xa855f7,
+    emissiveNum: 0xd946ef,
+    cardGradFrom: '#9333ea',
+    cardGradTo: '#18181b',
+    portraitUrl: '/assets/aistudio/image_2c6ec1b4.png',
+    artUrl: '/assets/aistudio/image_2c6ec1b4.png',
+    hasGun: true,
+    defaultUnlocked: true,
+    engineClass: 'drake',
+    heightScale: 1.05,
   },
 ];
 
 export const HERO_CLASS_COLOR: Record<HeroRoleClass, string> = {
-  Assault: '#ef4444',
-  Tank: '#3b82f6',
-  Sniper: '#facc15',
-  Support: '#10b981',
-  Specialist: '#c084fc',
+  Assault: '#facc15',
+  Tank: '#ef4444',
+  Sniper: '#c084fc',
+  Support: '#22d3ee',
+  Specialist: '#3b82f6',
+  Engineer: '#a855f7',
 };
 
 export const RARITY_COLORS: Record<CardRarity, { hex: string; label: string; glow: string }> = {
   common: { hex: '#38bdf8', label: 'COMMON', glow: 'rgba(56,189,248,0.45)' },
-  rare: { hex: '#fb923c', label: 'RARE', glow: 'rgba(251,146,60,0.48)' },
-  epic: { hex: '#c084fc', label: 'EPIC', glow: 'rgba(192,132,252,0.52)' },
-  legendary: { hex: '#facc15', label: 'LEGENDARY', glow: 'rgba(250,204,21,0.6)' },
+  rare: { hex: '#22d3ee', label: 'RARE', glow: 'rgba(34,211,238,0.5)' },
+  epic: { hex: '#c084fc', label: 'EPIC', glow: 'rgba(192,132,252,0.55)' },
+  legendary: { hex: '#facc15', label: 'LEGENDARY', glow: 'rgba(250,204,21,0.62)' },
 };
 
 export interface FraggoProgress {
@@ -289,20 +294,20 @@ export interface FraggoProgress {
   claimedMissions: string[];
 }
 
-const PROGRESS_KEY = 'fraggo_roster_v2';
+const PROGRESS_KEY = 'fraggo_roster_v3';
 
 export function defaultFraggoProgress(): FraggoProgress {
   return {
     unlockedHeroIds: FRAGGO_HEROES.filter((h) => h.defaultUnlocked).map((h) => h.id),
     heroLevels: {
-      dan: 3,
-      vlad: 2,
-      longshot: 2,
-      slimer: 2,
-      baron: 1,
-      brutus: 1,
+      ranger: 1,
+      titan: 1,
+      vex: 1,
+      luna: 1,
+      bolt: 1,
+      drake: 1,
     },
-    selectedHeroId: 'dan',
+    selectedHeroId: 'ranger',
     claimedMissions: [],
   };
 }
@@ -315,7 +320,12 @@ export function loadFraggoProgress(): FraggoProgress {
     const def = defaultFraggoProgress();
     const validIds = new Set<FraggoHeroId>(FRAGGO_HEROES.map((h) => h.id));
     const unlocked = Array.isArray(parsed.unlockedHeroIds)
-      ? Array.from(new Set([...def.unlockedHeroIds, ...parsed.unlockedHeroIds.filter((id): id is FraggoHeroId => validIds.has(id))]))
+      ? Array.from(
+          new Set([
+            ...def.unlockedHeroIds,
+            ...parsed.unlockedHeroIds.filter((id): id is FraggoHeroId => validIds.has(id)),
+          ])
+        )
       : def.unlockedHeroIds;
     const selectedHeroId =
       parsed.selectedHeroId && validIds.has(parsed.selectedHeroId)
@@ -323,7 +333,14 @@ export function loadFraggoProgress(): FraggoProgress {
         : def.selectedHeroId;
     return {
       unlockedHeroIds: unlocked,
-      heroLevels: { ...def.heroLevels, ...(parsed.heroLevels ?? {}) },
+      heroLevels: {
+        ranger: parsed.heroLevels?.ranger ?? 1,
+        titan: parsed.heroLevels?.titan ?? 1,
+        vex: parsed.heroLevels?.vex ?? 1,
+        luna: parsed.heroLevels?.luna ?? 1,
+        bolt: parsed.heroLevels?.bolt ?? 1,
+        drake: parsed.heroLevels?.drake ?? 1,
+      },
       selectedHeroId,
       claimedMissions: Array.isArray(parsed.claimedMissions) ? parsed.claimedMissions : [],
     };
@@ -346,20 +363,19 @@ export function getHeroById(id: FraggoHeroId): FraggoHeroSpec {
 
 export function mapEngineHeroToFraggo(heroId: string): FraggoHeroId {
   switch (heroId) {
-    case 'dan':
-      return 'dan';
-    case 'vlad':
-      return 'vlad';
-    case 'longshot':
-      return 'longshot';
-    case 'slimer':
-      return 'slimer';
-    case 'baron':
-      return 'baron';
-    case 'brute':
-    case 'brutus':
-      return 'brutus';
+    case 'ranger':
+      return 'ranger';
+    case 'titan':
+      return 'titan';
+    case 'vex':
+      return 'vex';
+    case 'luna':
+      return 'luna';
+    case 'bolt':
+      return 'bolt';
+    case 'drake':
+      return 'drake';
     default:
-      return 'dan';
+      return 'ranger';
   }
 }

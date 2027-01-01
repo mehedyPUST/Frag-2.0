@@ -9,7 +9,7 @@ function applyTextureDefaults(tex: THREE.CanvasTexture, anisotropy: number, isCo
   return tex;
 }
 
-/** Crisp canvas jersey/back decal texture (e.g. "10" for Dan, "7" for Long Shot, "51" for Slimer) */
+/** Crisp canvas jersey/back decal texture for hero armor plates */
 export function createBackNumberTexture(
   bgHex: string,
   text: string,

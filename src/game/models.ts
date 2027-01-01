@@ -156,7 +156,7 @@ export function buildHeroModel(
   sculpted.root.scale.multiplyScalar(1.16);
   spritePivot.add(sculpted.root);
 
-  const muzzleOffset = new THREE.Vector3(0.45, heroId === 'vlad' ? 1.65 : 1.5, -1.25);
+  const muzzleOffset = new THREE.Vector3(0.45, heroId === 'titan' ? 1.65 : 1.5, -1.25);
 
   return {
     root,

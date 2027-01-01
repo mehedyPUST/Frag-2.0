@@ -118,6 +118,26 @@ interface PickupEntity {
   active: boolean;
 }
 
+interface DeployableTurret {
+  team: Team;
+  ownerId: string;
+  pos: THREE.Vector3;
+  mesh: THREE.Group;
+  head: THREE.Group;
+  life: number;
+  fireCooldown: number;
+  damage: number;
+}
+
+interface CombatTrap {
+  team: Team;
+  ownerId: string;
+  pos: THREE.Vector3;
+  mesh: THREE.Group;
+  life: number;
+  damage: number;
+}
+
 interface PhysicsProp {
   mesh: THREE.Mesh;
   pos: THREE.Vector3;
@@ -235,13 +255,15 @@ export class FragEngine {
   private beams: BeamFx[] = [];
   private particles: ParticleFx[] = [];
   private rings: RingFx[] = [];
+  private turrets: DeployableTurret[] = [];
+  private traps: CombatTrap[] = [];
 
   private phase: GamePhase = 'title';
   private mode: MatchMode = 'classic';
   private cameraMode: CameraMode = 'third';
   private controlledIdx = 0;
-  private blueSquadIds: HeroClassId[] = ['dan', 'vlad', 'longshot', 'slimer'];
-  private redSquadIds: HeroClassId[] = ['baron', 'brutus', 'vlad', 'longshot'];
+  private blueSquadIds: HeroClassId[] = ['ranger', 'titan', 'vex', 'luna'];
+  private redSquadIds: HeroClassId[] = ['bolt', 'drake', 'titan', 'vex'];
   private timeRemaining = MATCH_DURATION;
   private blueScore = 0;
   private redScore = 0;
@@ -411,6 +433,8 @@ export class FragEngine {
     for (const b of this.beams) this.scene.remove(b.mesh);
     for (const pt of this.particles) this.scene.remove(pt.mesh);
     for (const r of this.rings) this.scene.remove(r.mesh);
+    for (const t of this.turrets) this.scene.remove(t.mesh);
+    for (const tr of this.traps) this.scene.remove(tr.mesh);
 
     this.heroes = [];
     this.structures = [];
@@ -421,6 +445,8 @@ export class FragEngine {
     this.beams = [];
     this.particles = [];
     this.rings = [];
+    this.turrets = [];
+    this.traps = [];
     this.killFeed = [];
     this.timeRemaining = this.mode === 'practice' ? 300 : MATCH_DURATION;
     this.blueScore = 0;
@@ -592,14 +618,35 @@ export class FragEngine {
     this.pitchSmoothed = -0.05;
   }
 
-  public startMatch(initialHero: HeroClassId = 'dan', mode: MatchMode = 'classic'): void {
+  public startMatch(
+    initialHero: HeroClassId = 'ranger',
+    mode: MatchMode = 'classic',
+    customSquadIds?: HeroClassId[]
+  ): void {
     gameAudio.unlock();
     this.mode = mode;
-    const validInitial = HERO_ORDER.includes(initialHero) ? initialHero : 'dan';
+    const validInitial = HERO_ORDER.includes(initialHero) ? initialHero : 'ranger';
     const others = HERO_ORDER.filter((id) => id !== validInitial);
-    this.blueSquadIds = [validInitial, others[0], others[1], others[2]];
+    if (customSquadIds && customSquadIds.length >= 4) {
+      const unique = Array.from(
+        new Set(customSquadIds.filter((id): id is HeroClassId => HERO_ORDER.includes(id)))
+      );
+      for (const fallbackId of [validInitial, ...others]) {
+        if (unique.length >= 4) break;
+        if (!unique.includes(fallbackId)) unique.push(fallbackId);
+      }
+      // Put selected lead hero in slot 0 when possible
+      const leadIdx = unique.indexOf(validInitial);
+      if (leadIdx > 0) {
+        unique.splice(leadIdx, 1);
+        unique.unshift(validInitial);
+      }
+      this.blueSquadIds = unique.slice(0, 4);
+    } else {
+      this.blueSquadIds = [validInitial, others[0], others[1], others[2]];
+    }
     // Balanced varied enemy squad
-    this.redSquadIds = [others[3] ?? 'brutus', others[4] ?? 'baron', others[0], validInitial];
+    this.redSquadIds = [others[3] ?? 'drake', others[4] ?? 'bolt', others[0], validInitial];
     this.initEntities();
     this.controlledIdx = 0;
     this.yawSmoothed = 0;
@@ -850,11 +897,11 @@ export class FragEngine {
     } else if (this.phase === 'paused') {
       if (code === 'KeyP' || code === 'Escape' || code === 'Enter') this.togglePause();
       else if (code === 'KeyB' || code === 'KeyX') this.returnToTitle();
-      else if (code === 'KeyG') this.startMatch(this.heroes[this.controlledIdx]?.heroId ?? 'dan', this.mode);
+      else if (code === 'KeyG') this.startMatch(this.heroes[this.controlledIdx]?.heroId ?? 'ranger', this.mode);
       else if (code === 'KeyM') this.toggleMute();
     } else if (this.phase === 'victory' || this.phase === 'defeat') {
       if (code === 'Enter' || code === 'KeyG') {
-        this.startMatch(this.heroes[this.controlledIdx]?.heroId ?? 'dan', this.mode);
+        this.startMatch(this.heroes[this.controlledIdx]?.heroId ?? 'ranger', this.mode);
       } else if (code === 'KeyB' || code === 'KeyX' || code === 'Escape') {
         this.returnToTitle();
       } else if (code === 'KeyM') {
@@ -989,12 +1036,7 @@ export class FragEngine {
           dt
         );
         const flashOn = h.fireCooldown > Math.max(0.055, HERO_SPECS[h.heroId].fireRate > 0 ? 1 / HERO_SPECS[h.heroId].fireRate - 0.068 : 0.08);
-        if (h.rig.sculpted.muzzleFlashL && h.heroId === 'dan') {
-          h.rig.sculpted.muzzleFlash.visible = flashOn && h.shotSide === 0;
-          h.rig.sculpted.muzzleFlashL.visible = flashOn && h.shotSide === 1;
-        } else {
-          h.rig.sculpted.muzzleFlash.visible = flashOn;
-        }
+        h.rig.sculpted.muzzleFlash.visible = flashOn;
         h.rig.spritePivot.position.y = h.floatTimer > 0 ? 0.35 + Math.sin(this.elapsed * 4.5) * 0.14 : 0;
         h.rig.spritePivot.scale.set(1, 1, 1);
       }
@@ -1147,6 +1189,7 @@ export class FragEngine {
 
     this.updateProjectiles(dt, isMatch);
     this.updatePuddles(dt, isMatch);
+    this.updateTurretsAndTraps(dt, isMatch);
     this.updateParticles(dt);
 
     const cutoff = this.elapsed - 6.5;
@@ -1237,9 +1280,9 @@ export class FragEngine {
 
     if (h.hitFlash > 0) {
       h.hitFlash -= dt;
-      setHeroHitFlash(h.rig.sculpted, h.hitFlash > 0);
+      setHeroHitFlash(h.rig.sculpted, Math.max(0, Math.min(1, h.hitFlash * 6)));
     } else {
-      setHeroHitFlash(h.rig.sculpted, false);
+      setHeroHitFlash(h.rig.sculpted, 0);
     }
 
     if (h.reloading) {
@@ -1512,7 +1555,7 @@ export class FragEngine {
         wantsFire = true;
       }
 
-      const prefRange = h.heroId === 'dan' ? 14 : h.heroId === 'longshot' ? 30 : 20;
+      const prefRange = h.heroId === 'titan' ? 12 : h.heroId === 'vex' ? 32 : h.heroId === 'ranger' ? 18 : 22;
       if (dist < prefRange && hasLos) {
         const rightX = Math.cos(h.yaw) * h.strafeSign;
         const rightZ = -Math.sin(h.yaw) * h.strafeSign;
@@ -1554,54 +1597,28 @@ export class FragEngine {
 
     const dmgBoost = this.getDmgBoost(h);
 
-    if (h.heroId === 'dan') {
-      // Turbo Boost: forward dash + burst self heal!
+    if (h.heroId === 'ranger') {
+      // Flame Dash: forward fiery burst + heal 35 HP!
       h.dashDir.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw)).normalize();
       h.dashTimer = 0.28;
-      h.hp = Math.min(h.maxHp, h.hp + 45);
+      h.hp = Math.min(h.maxHp, h.hp + 35);
       h.squash = 1.25;
-      this.spawnBurst(h.pos.x, h.pos.y + 1.1, h.pos.z, 0xef4444, 14, 8);
-      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0x22c55e, 2.8, 0.35);
-      if (isPlayer) this.cameraShake = 0.25;
-    } else if (h.heroId === 'vlad') {
-      // Bat Float: levitate high above arena with crimson ring!
-      h.floatTimer = 3.8;
-      h.vel.y = 12.5;
-      this.spawnBurst(h.pos.x, h.pos.y + 1.2, h.pos.z, 0xec4899, 18, 9);
-      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xfacc15, 3.4, 0.45);
-    } else if (h.heroId === 'longshot') {
-      // Wall Pierce: massive golden rail beam straight through walls!
-      this.fireShot(h, Math.round(98 * dmgBoost), 0.0, 125, 0xfacc15, true, isPlayer, true);
-      if (isPlayer) {
-        this.cameraShake = 0.45;
-        this.shotKick = 1.0;
-      }
-    } else if (h.heroId === 'baron') {
-      // Reanimate: emerald hex pulse healing nearby teammates + self & boosting speed!
-      for (const ally of this.heroes) {
-        if (ally.team !== h.team || !ally.alive) continue;
-        if (ally.pos.distanceTo(h.pos) < 16) {
-          ally.hp = Math.min(ally.maxHp, ally.hp + 50);
-          ally.overchargeTimer = Math.max(ally.overchargeTimer, 3.0);
-          this.spawnRing(ally.pos.x, ally.pos.y + 0.16, ally.pos.z, 0x4ade80, 2.8, 0.45);
-        }
-      }
-      this.spawnBurst(h.pos.x, h.pos.y + 1.4, h.pos.z, 0x4ade80, 18, 9);
-      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xa855f7, 7.5, 0.55);
-      if (isPlayer) this.cameraShake = 0.24;
-    } else if (h.heroId === 'brutus') {
-      // Ground Slam: leap briefly & shatter arena knocking enemies away!
-      h.vel.y = Math.max(h.vel.y, 7.5);
-      this.spawnBurst(h.pos.x, h.pos.y + 0.35, h.pos.z, 0xf97316, 26, 13);
+      this.spawnBurst(h.pos.x, h.pos.y + 1.0, h.pos.z, 0xf97316, 18, 10);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xfacc15, 3.6, 0.38);
+      if (isPlayer) this.cameraShake = 0.26;
+    } else if (h.heroId === 'titan') {
+      // Shield Smash: iron armor + forward seismic slam!
+      h.armorTimer = Math.max(h.armorTimer, 3.6);
+      h.vel.y = Math.max(h.vel.y, 7.2);
+      this.spawnBurst(h.pos.x, h.pos.y + 0.35, h.pos.z, 0xef4444, 24, 13);
       this.spawnSmoke(h.pos.x, h.pos.y + 0.3, h.pos.z, 6);
-      this.spawnRing(h.pos.x, h.pos.y + 0.16, h.pos.z, 0xf97316, 8.2, 0.52);
+      this.spawnRing(h.pos.x, h.pos.y + 0.16, h.pos.z, 0xf97316, 8.6, 0.54);
       for (const enemy of this.heroes) {
         if (enemy.team === h.team || !enemy.alive) continue;
-        const d = enemy.pos.distanceTo(h.pos);
-        if (d < 9.5) {
+        if (enemy.pos.distanceTo(h.pos) < 9.5) {
           this.damageHero(enemy, Math.round(78 * dmgBoost), h, false, isPlayer);
           _vB.subVectors(enemy.pos, h.pos).setY(0).normalize();
-          enemy.vel.addScaledVector(_vB, 18);
+          enemy.vel.addScaledVector(_vB, 19);
           enemy.vel.y = 8.5;
         }
       }
@@ -1609,15 +1626,49 @@ export class FragEngine {
         this.cameraShake = 0.52;
         gameAudio.playExplosion(false);
       }
-    } else {
-      // Slimer Toxic Barrage: launches 3 bouncing slime bombs!
-      for (const offset of [-0.16, 0, 0.16]) {
-        this.spawnSlimeProjectile(h, isPlayer, Math.round(44 * dmgBoost), offset, 6.0);
-      }
+    } else if (h.heroId === 'vex') {
+      // Tactical Scope: massive violet piercing rail shot straight through cover!
+      this.fireShot(h, Math.round(108 * dmgBoost), 0.0, 130, 0xc084fc, true, isPlayer, true);
       if (isPlayer) {
-        this.cameraShake = 0.36;
-        this.shotKick = 0.9;
+        this.cameraShake = 0.45;
+        this.shotKick = 1.0;
       }
+    } else if (h.heroId === 'luna') {
+      // Healing Drone: emits glowing cyan recovery wave healing nearby teammates!
+      for (const ally of this.heroes) {
+        if (ally.team !== h.team || !ally.alive) continue;
+        if (ally.pos.distanceTo(h.pos) < 18) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + 58);
+          ally.overchargeTimer = Math.max(ally.overchargeTimer, 2.8);
+          this.spawnRing(ally.pos.x, ally.pos.y + 0.16, ally.pos.z, 0x22d3ee, 2.9, 0.48);
+        }
+      }
+      this.spawnBurst(h.pos.x, h.pos.y + 1.5, h.pos.z, 0x67e8f9, 20, 9);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0x22d3ee, 9.0, 0.55);
+      if (isPlayer) this.cameraShake = 0.2;
+    } else if (h.heroId === 'bolt') {
+      // EMP Blast: electric-blue shockwave damaging & pushing back enemies!
+      this.spawnBurst(h.pos.x, h.pos.y + 1.0, h.pos.z, 0x38bdf8, 24, 12);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0x38bdf8, 10.5, 0.5);
+      this.spawnRing(h.pos.x, h.pos.y + 0.35, h.pos.z, 0x60a5fa, 8.0, 0.42);
+      for (const enemy of this.heroes) {
+        if (enemy.team === h.team || !enemy.alive) continue;
+        if (enemy.pos.distanceTo(h.pos) < 11) {
+          this.damageHero(enemy, Math.round(62 * dmgBoost), h, true, isPlayer);
+          _vB.subVectors(enemy.pos, h.pos).setY(0).normalize();
+          enemy.vel.addScaledVector(_vB, 14);
+          enemy.vel.y = 5.0;
+        }
+      }
+      if (isPlayer) this.cameraShake = 0.36;
+    } else {
+      // DRAKE — Deployable Turret + Combat Shock Trap!
+      const fwdX = -Math.sin(h.yaw);
+      const fwdZ = -Math.cos(h.yaw);
+      this.spawnDeployableTurret(h, h.pos.x + fwdX * 2.8, h.pos.z + fwdZ * 2.8, Math.round(18 * dmgBoost));
+      this.spawnCombatTrap(h, h.pos.x + fwdX * 4.5, h.pos.z + fwdZ * 4.5, Math.round(58 * dmgBoost));
+      this.spawnBurst(h.pos.x + fwdX * 2.8, h.pos.y + 0.6, h.pos.z + fwdZ * 2.8, 0xa855f7, 16, 8);
+      if (isPlayer) this.cameraShake = 0.24;
     }
   }
 
@@ -1631,66 +1682,19 @@ export class FragEngine {
     const dmgBoost = this.getDmgBoost(h);
     this.cameraShake = Math.max(this.cameraShake, 0.48);
 
-    if (h.heroId === 'dan') {
+    if (h.heroId === 'ranger') {
       h.overchargeTimer = 5.2;
       h.hp = Math.min(h.maxHp, h.hp + 60);
-      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xfacc15, 6.5, 0.55);
-      this.spawnBurst(h.pos.x, h.pos.y + 1.2, h.pos.z, 0xfacc15, 22, 12);
-    } else if (h.heroId === 'vlad') {
-      h.floatTimer = 3.5;
-      this.spawnRing(h.pos.x, h.pos.y + 0.25, h.pos.z, 0xec4899, 13.5, 0.65);
-      this.spawnBurst(h.pos.x, h.pos.y + 1.2, h.pos.z, 0xf43f5e, 30, 14);
-      let drained = 0;
-      for (const e of this.heroes) {
-        if (e.team === h.team || !e.alive) continue;
-        if (e.pos.distanceTo(h.pos) < 14) {
-          const dmg = Math.round(95 * dmgBoost);
-          this.damageHero(e, dmg, h, true, true);
-          drained += Math.round(dmg * 0.4);
-        }
-      }
-      h.hp = Math.min(h.maxHp, h.hp + Math.max(50, drained));
-    } else if (h.heroId === 'longshot') {
-      for (const ang of [-0.12, 0, 0.12]) {
-        const origYaw = h.yaw;
-        h.yaw += ang;
-        this.fireShot(h, Math.round(115 * dmgBoost), 0.0, 130, 0xfacc15, true, true, true);
-        h.yaw = origYaw;
-      }
-      this.recoilPitch += 0.07;
-      this.shotKick = 1.0;
-    } else if (h.heroId === 'slimer') {
-      h.hp = Math.min(h.maxHp, h.hp + 60);
-      for (const off of [-0.42, -0.21, 0, 0.21, 0.42]) {
-        this.spawnSlimeProjectile(h, true, Math.round(52 * dmgBoost), off, 6.4);
-      }
-      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0x22c55e, 8.0, 0.55);
-    } else if (h.heroId === 'baron') {
-      this.spawnRing(h.pos.x, h.pos.y + 0.22, h.pos.z, 0x4ade80, 15, 0.72);
-      this.spawnRing(h.pos.x, h.pos.y + 0.35, h.pos.z, 0xa855f7, 12, 0.65);
-      for (const ally of this.heroes) {
-        if (ally.team === h.team && ally.alive) {
-          ally.hp = Math.min(ally.maxHp, ally.hp + 95);
-          ally.overchargeTimer = Math.max(ally.overchargeTimer, 4.5);
-        }
-      }
-      for (const e of this.heroes) {
-        if (e.team !== h.team && e.alive && e.pos.distanceTo(h.pos) < 16) {
-          this.damageHero(e, Math.round(78 * dmgBoost), h, true, true);
-          _vB.subVectors(e.pos, h.pos).setY(0).normalize();
-          e.vel.addScaledVector(_vB, 18);
-          e.vel.y = 7.5;
-        }
-      }
-    } else {
-      // Brutus Titan Rampage: leap slam + 5s iron armor!
-      h.armorTimer = 5.5;
-      h.hp = Math.min(h.maxHp, h.hp + 70);
-      this.spawnBurst(h.pos.x, h.pos.y + 0.5, h.pos.z, 0xf97316, 32, 16);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xf97316, 7.2, 0.55);
+      this.spawnBurst(h.pos.x, h.pos.y + 1.2, h.pos.z, 0xfacc15, 26, 13);
+    } else if (h.heroId === 'titan') {
+      h.armorTimer = 5.8;
+      h.hp = Math.min(h.maxHp, h.hp + 80);
+      this.spawnBurst(h.pos.x, h.pos.y + 0.5, h.pos.z, 0xef4444, 34, 16);
       this.spawnSmoke(h.pos.x, h.pos.y + 0.4, h.pos.z, 8);
-      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xef4444, 12.5, 0.62);
+      this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xf97316, 13.0, 0.65);
       for (const e of this.heroes) {
-        if (e.team !== h.team && e.alive && e.pos.distanceTo(h.pos) < 13) {
+        if (e.team !== h.team && e.alive && e.pos.distanceTo(h.pos) < 13.5) {
           this.damageHero(e, Math.round(125 * dmgBoost), h, true, true);
           _vB.subVectors(e.pos, h.pos).setY(0).normalize();
           e.vel.addScaledVector(_vB, 22);
@@ -1698,8 +1702,191 @@ export class FragEngine {
         }
       }
       gameAudio.playExplosion(true);
+    } else if (h.heroId === 'vex') {
+      for (const ang of [-0.11, 0, 0.11]) {
+        const origYaw = h.yaw;
+        h.yaw += ang;
+        this.fireShot(h, Math.round(120 * dmgBoost), 0.0, 135, 0xc084fc, true, true, true);
+        h.yaw = origYaw;
+      }
+      this.recoilPitch += 0.07;
+      this.shotKick = 1.0;
+    } else if (h.heroId === 'luna') {
+      this.spawnRing(h.pos.x, h.pos.y + 0.22, h.pos.z, 0x22d3ee, 18, 0.78);
+      this.spawnBurst(h.pos.x, h.pos.y + 1.4, h.pos.z, 0x67e8f9, 28, 12);
+      for (const ally of this.heroes) {
+        if (ally.team === h.team && ally.alive) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + 100);
+          ally.overchargeTimer = Math.max(ally.overchargeTimer, 4.5);
+          this.spawnRing(ally.pos.x, ally.pos.y + 0.2, ally.pos.z, 0x22d3ee, 3.2, 0.52);
+        }
+      }
+    } else if (h.heroId === 'bolt') {
+      h.overchargeTimer = 5.0;
+      this.spawnRing(h.pos.x, h.pos.y + 0.22, h.pos.z, 0x38bdf8, 15.5, 0.7);
+      this.spawnBurst(h.pos.x, h.pos.y + 1.3, h.pos.z, 0x60a5fa, 30, 14);
+      for (const e of this.heroes) {
+        if (e.team !== h.team && e.alive && e.pos.distanceTo(h.pos) < 15.5) {
+          this.damageHero(e, Math.round(92 * dmgBoost), h, true, true);
+          _vB.subVectors(e.pos, h.pos).setY(0).normalize();
+          e.vel.addScaledVector(_vB, 17);
+          e.vel.y = 7.0;
+        }
+      }
+    } else {
+      // DRAKE Apex Arsenal: twin overcharged sentry turrets + 3 shock traps!
+      const rightX = Math.cos(h.yaw);
+      const rightZ = -Math.sin(h.yaw);
+      const fwdX = -Math.sin(h.yaw);
+      const fwdZ = -Math.cos(h.yaw);
+      this.spawnDeployableTurret(h, h.pos.x + fwdX * 3.0 + rightX * 2.2, h.pos.z + fwdZ * 3.0 + rightZ * 2.2, Math.round(24 * dmgBoost));
+      this.spawnDeployableTurret(h, h.pos.x + fwdX * 3.0 - rightX * 2.2, h.pos.z + fwdZ * 3.0 - rightZ * 2.2, Math.round(24 * dmgBoost));
+      for (const off of [-3.5, 0, 3.5]) {
+        this.spawnCombatTrap(h, h.pos.x + fwdX * 5.0 + rightX * off, h.pos.z + fwdZ * 5.0 + rightZ * off, Math.round(72 * dmgBoost));
+      }
+      this.spawnRing(h.pos.x, h.pos.y + 0.22, h.pos.z, 0xa855f7, 9.5, 0.6);
     }
     this.emitHud();
+  }
+
+  private spawnDeployableTurret(owner: HeroEntity, x: number, z: number, damage: number): void {
+    const cx = THREE.MathUtils.clamp(x, -ARENA_HALF_W + 2, ARENA_HALF_W - 2);
+    const cz = THREE.MathUtils.clamp(z, -ARENA_HALF_L + 2, ARENA_HALF_L - 2);
+    const gy = this.groundHeightAt(cx, cz, owner.pos.y + 0.5);
+
+    const group = new THREE.Group();
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35, metalness: 0.78 });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: owner.team === 'blue' ? 0xa855f7 : 0xf43f5e,
+      emissive: owner.team === 'blue' ? 0x7e22ce : 0xbe123c,
+      emissiveIntensity: 0.75,
+      roughness: 0.25,
+    });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 0.55, 8), darkMat);
+    base.position.y = 0.28;
+    group.add(base);
+    const head = new THREE.Group();
+    head.position.y = 0.78;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.42, 0.66), darkMat);
+    head.add(body);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.78, 8), darkMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.02, 0.55);
+    head.add(barrel);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), trimMat);
+    eye.position.set(0, 0.14, 0.33);
+    head.add(eye);
+    group.add(head);
+    group.position.set(cx, gy, cz);
+    this.scene.add(group);
+    this.spawnRing(cx, gy + 0.14, cz, owner.team === 'blue' ? 0xa855f7 : 0xf43f5e, 2.2, 0.35);
+
+    this.turrets.push({
+      team: owner.team,
+      ownerId: owner.id,
+      pos: new THREE.Vector3(cx, gy, cz),
+      mesh: group,
+      head,
+      life: 14.0,
+      fireCooldown: 0.35,
+      damage,
+    });
+  }
+
+  private spawnCombatTrap(owner: HeroEntity, x: number, z: number, damage: number): void {
+    const cx = THREE.MathUtils.clamp(x, -ARENA_HALF_W + 2, ARENA_HALF_W - 2);
+    const cz = THREE.MathUtils.clamp(z, -ARENA_HALF_L + 2, ARENA_HALF_L - 2);
+    const gy = this.groundHeightAt(cx, cz, owner.pos.y + 0.5);
+
+    const group = new THREE.Group();
+    const disc = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.78, 0.16, 12),
+      new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4, metalness: 0.7 })
+    );
+    disc.position.y = 0.08;
+    group.add(disc);
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.55, 0.06, 6, 16),
+      new THREE.MeshBasicMaterial({ color: owner.team === 'blue' ? 0xe879f9 : 0xfb7185 })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.16;
+    group.add(ring);
+    group.position.set(cx, gy, cz);
+    this.scene.add(group);
+
+    this.traps.push({
+      team: owner.team,
+      ownerId: owner.id,
+      pos: new THREE.Vector3(cx, gy, cz),
+      mesh: group,
+      life: 20.0,
+      damage,
+    });
+  }
+
+  private updateTurretsAndTraps(dt: number, isMatch: boolean): void {
+    for (let i = this.turrets.length - 1; i >= 0; i--) {
+      const t = this.turrets[i];
+      t.life -= dt;
+      if (t.life <= 0) {
+        this.scene.remove(t.mesh);
+        this.turrets.splice(i, 1);
+        continue;
+      }
+      t.fireCooldown -= dt;
+      let target: HeroEntity | null = null;
+      let bestD = 26;
+      for (const h of this.heroes) {
+        if (h.team === t.team || !h.alive) continue;
+        const d = h.pos.distanceTo(t.pos);
+        if (d < bestD) {
+          bestD = d;
+          target = h;
+        }
+      }
+      if (target) {
+        const dx = target.pos.x - t.pos.x;
+        const dz = target.pos.z - t.pos.z;
+        t.head.rotation.y = Math.atan2(dx, dz);
+        if (t.fireCooldown <= 0 && isMatch) {
+          t.fireCooldown = 0.48;
+          const color = t.team === 'blue' ? 0xa855f7 : 0xfb7185;
+          this.spawnBeam(t.pos.x, t.pos.y + 0.8, t.pos.z, target.pos.x, target.pos.y + 1.2, target.pos.z, color, 1.5);
+          const owner = this.heroes.find((h) => h.id === t.ownerId) ?? this.heroes[0];
+          const isPlayerOwner = owner.id === this.heroes[this.controlledIdx]?.id;
+          this.damageHero(target, t.damage, owner, false, isPlayerOwner);
+        }
+      }
+    }
+
+    for (let i = this.traps.length - 1; i >= 0; i--) {
+      const tr = this.traps[i];
+      tr.life -= dt;
+      if (tr.life <= 0) {
+        this.scene.remove(tr.mesh);
+        this.traps.splice(i, 1);
+        continue;
+      }
+      const triggered = this.heroes.find(
+        (h) => h.team !== tr.team && h.alive && h.pos.distanceTo(tr.pos) < 3.0
+      );
+      if (triggered && isMatch) {
+        const owner = this.heroes.find((h) => h.id === tr.ownerId) ?? this.heroes[0];
+        const isPlayerOwner = owner.id === this.heroes[this.controlledIdx]?.id;
+        this.spawnBurst(tr.pos.x, tr.pos.y + 0.4, tr.pos.z, 0xe879f9, 20, 10);
+        this.spawnRing(tr.pos.x, tr.pos.y + 0.16, tr.pos.z, 0xa855f7, 5.2, 0.45);
+        for (const e of this.heroes) {
+          if (e.team !== tr.team && e.alive && e.pos.distanceTo(tr.pos) < 5.0) {
+            this.damageHero(e, tr.damage, owner, true, isPlayerOwner);
+            e.vel.y = 7.5;
+          }
+        }
+        gameAudio.playExplosion(false);
+        this.scene.remove(tr.mesh);
+        this.traps.splice(i, 1);
+      }
+    }
   }
 
   private getDmgBoost(h: HeroEntity): number {
@@ -1727,7 +1914,7 @@ export class FragEngine {
     }
 
     h.ammo -= 1;
-    const rateMult = h.overchargeTimer > 0 && h.heroId === 'dan' ? 1.42 : 1.0;
+    const rateMult = h.overchargeTimer > 0 && (h.heroId === 'ranger' || h.heroId === 'bolt') ? 1.42 : 1.0;
     h.fireCooldown = 1 / (spec.fireRate * rateMult);
     h.squash = 0.93;
     h.shotSide = (h.shotSide + 1) % 2;
@@ -1764,7 +1951,7 @@ export class FragEngine {
     }
 
     if (isPlayer) {
-      this.cameraShake = Math.max(this.cameraShake, h.heroId === 'dan' ? 0.08 : 0.22);
+      this.cameraShake = Math.max(this.cameraShake, h.heroId === 'ranger' || h.heroId === 'bolt' ? 0.08 : 0.22);
     }
   }
 
@@ -1789,11 +1976,13 @@ export class FragEngine {
     const projColor =
       h.team === 'red'
         ? 0xfb7185
-        : h.heroId === 'baron'
-        ? 0x4ade80
-        : h.heroId === 'brutus'
+        : h.heroId === 'luna'
+        ? 0x22d3ee
+        : h.heroId === 'drake'
+        ? 0xa855f7
+        : h.heroId === 'titan'
         ? 0xf97316
-        : 0x22c55e;
+        : 0x38bdf8;
     const mat = new THREE.MeshStandardMaterial({
       color: projColor,
       emissive: projColor,
@@ -1805,7 +1994,7 @@ export class FragEngine {
     this.scene.add(mesh);
 
     const vel = dir.multiplyScalar(spec.projectileSpeed);
-    vel.y += h.heroId === 'slimer' ? 4.2 : 1.1;
+    vel.y += 1.0;
 
     this.projectiles.push({
       team: h.team,
@@ -1814,8 +2003,8 @@ export class FragEngine {
       vel,
       damage,
       splashRadius,
-      bouncesLeft: h.heroId === 'slimer' ? spec.bounces ?? 2 : 0,
-      life: h.heroId === 'brutus' ? 0.85 : 2.5,
+      bouncesLeft: 0,
+      life: h.heroId === 'titan' ? 0.95 : 2.3,
       mesh,
     });
   }
@@ -1948,7 +2137,7 @@ export class FragEngine {
     const endY = origin.y + dir.y * closestT;
     const endZ = origin.z + dir.z * closestT;
 
-    if (h.heroId !== 'dan' || Math.random() < 0.5) {
+    if (h.heroId !== 'ranger' || Math.random() < 0.5) {
       this.spawnBurst(muzzleWorld.x, muzzleWorld.y, muzzleWorld.z, beamColor, 3, 4.0);
     }
     this.spawnBeam(muzzleWorld.x, muzzleWorld.y, muzzleWorld.z, endX, endY, endZ, beamColor, pierce ? 3.2 : 1.55);
@@ -1958,7 +2147,7 @@ export class FragEngine {
       if (isMatch) {
         const dealt = crit ? Math.round(damage * 1.45) : damage;
         this.damageHero(hitHero, dealt, h, crit, isPlayer);
-        hitHero.vel.addScaledVector(dir, h.heroId === 'longshot' ? 7 : 2.5);
+        hitHero.vel.addScaledVector(dir, h.heroId === 'vex' ? 7 : 2.5);
       }
       this.spawnBurst(endX, endY, endZ, beamColor, 6, 7);
     } else if (hitType === 'structure' && hitStruct) {
@@ -2534,15 +2723,13 @@ export class FragEngine {
     const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.36;
 
     const adsFov =
-      h.heroId === 'longshot'
+      h.heroId === 'vex'
         ? 22
-        : h.heroId === 'vlad'
-        ? 34
-        : h.heroId === 'dan'
-        ? 46
+        : h.heroId === 'ranger' || h.heroId === 'bolt'
+        ? 44
         : 50;
 
-    if (this.cameraMode === 'first' || (this.aimBlend > 0.72 && (h.heroId === 'longshot' || h.heroId === 'vlad'))) {
+    if (this.cameraMode === 'first' || (this.aimBlend > 0.72 && h.heroId === 'vex')) {
       _camPos.set(h.pos.x + shakeX, h.pos.y + 1.84 + shakeY, h.pos.z);
       _camTarget.set(_camPos.x - sinY * cosP * 20, _camPos.y + sinP * 20, _camPos.z - cosY * cosP * 20);
       this.camera.position.copy(_camPos);
@@ -2783,7 +2970,7 @@ export class FragEngine {
       respawnOverlay: soonestRespawn,
       isAiming: this.isAiming,
       aimBlend: this.aimBlend,
-      scopeType: active.heroId === 'longshot' ? 'scope' : active.heroId === 'vlad' ? 'scope' : active.heroId === 'dan' ? 'reddot' : 'none',
+      scopeType: active.heroId === 'vex' ? 'scope' : active.heroId === 'ranger' || active.heroId === 'bolt' ? 'reddot' : 'none',
       hitIndicatorAngle: this.hitIndicatorAngle,
       hitIndicatorAlpha: this.hitIndicatorAlpha,
       bannerText: this.bannerText,

@@ -880,12 +880,7 @@ export function FraggoLobby3D({
         animateFraggoHero3D(activeRig, elapsed, poseRef.current, 1.0, dt);
         const shootPreview = poseRef.current === 'shoot';
         const flashPhase = Math.sin(elapsed * 24) > 0.35;
-        if (activeRig.muzzleFlashL && activeRig.heroId === 'dan') {
-          activeRig.muzzleFlash.visible = shootPreview && flashPhase;
-          activeRig.muzzleFlashL.visible = shootPreview && !flashPhase;
-        } else {
-          activeRig.muzzleFlash.visible = shootPreview && flashPhase;
-        }
+        activeRig.muzzleFlash.visible = shootPreview && flashPhase;
       }
 
       // Hero switch spring + vertical holo scan beam / ability burst pulse

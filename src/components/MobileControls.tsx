@@ -18,10 +18,11 @@ interface MobileControlsProps {
 }
 
 /**
- * Ergonomic multi-touch mobile shooter controls:
- * - Left thumb virtual analog movement joystick
- * - Right side invisible touch-drag look pad
- * - Right thumb action cluster: FIRE, AIM/ZOOM, JUMP, RELOAD, ABILITY, ULTIMATE
+ * Ergonomic multi-touch mobile landscape shooter controls:
+ * - Left thumb virtual analog movement joystick (anchored bottom-left, safe-area aware)
+ * - Right side invisible touch-drag look pad (behind action buttons)
+ * - Compact right thumb action arc: FIRE, AIM, RLD, ULT, ABILITY, JUMP
+ * Keeps the center bottom completely open for the compact squad switcher & HP bar.
  */
 export function MobileControls({
   abilityReady,
@@ -51,7 +52,7 @@ export function MobileControls({
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const maxR = rect.width * 0.38;
+    const maxR = rect.width * 0.36;
     const dx = clientX - cx;
     const dy = clientY - cy;
     const dist = Math.hypot(dx, dy);
@@ -63,10 +64,10 @@ export function MobileControls({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 lg:hidden touch-none select-none">
-      {/* Right-half touch-drag look pad (sits behind action buttons) */}
+    <div className="pointer-events-none fixed inset-0 z-20 touch-none select-none">
+      {/* Right-half touch-drag look pad (behind action buttons) */}
       <div
-        className="pointer-events-auto absolute top-16 bottom-28 right-0 left-[44%]"
+        className="pointer-events-auto absolute top-14 bottom-4 right-0 left-[38%]"
         onPointerDown={(e) => {
           lookPointerId.current = e.pointerId;
           lastLook.current = { x: e.clientX, y: e.clientY };
@@ -90,7 +91,11 @@ export function MobileControls({
       {/* Left Virtual Analog Movement Joystick */}
       <div
         ref={joyRef}
-        className="pointer-events-auto absolute bottom-24 left-5 w-28 h-28 rounded-full bg-slate-950/55 border-[3px] border-white/25 flex items-center justify-center shadow-[0_6px_18px_rgba(2,6,23,0.6)]"
+        className="pointer-events-auto fixed w-[96px] h-[96px] sm:w-[108px] sm:h-[108px] short:w-[92px] short:h-[92px] rounded-full bg-slate-950/55 border-[3px] border-white/25 flex items-center justify-center shadow-[0_6px_18px_rgba(2,6,23,0.6)]"
+        style={{
+          bottom: 'max(14px, env(safe-area-inset-bottom))',
+          left: 'max(14px, env(safe-area-inset-left))',
+        }}
         onPointerDown={(e) => {
           joyPointerId.current = e.pointerId;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -113,101 +118,113 @@ export function MobileControls({
           onMove(0, 0);
         }}
       >
-        <div className="absolute w-16 h-16 rounded-full border border-white/15" />
+        <div className="absolute w-14 h-14 rounded-full border border-white/15" />
         <div
-          className="w-12 h-12 rounded-full bg-gradient-to-b from-sky-300 to-sky-500 border-[3px] border-slate-950 shadow-[0_4px_0_#020617]"
+          className="w-11 h-11 rounded-full bg-gradient-to-b from-sky-300 to-sky-500 border-[3px] border-slate-950 shadow-[0_4px_0_#020617]"
           style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
         />
       </div>
 
-      {/* Right Thumb Action Buttons */}
-      <div className="pointer-events-auto absolute bottom-24 right-4 flex items-end gap-2.5">
-        <div className="flex flex-col gap-2">
+      {/* Compact Right Thumb Action Cluster */}
+      <div
+        className="pointer-events-auto fixed flex flex-col items-end gap-1.5"
+        style={{
+          bottom: 'max(12px, env(safe-area-inset-bottom))',
+          right: 'max(12px, env(safe-area-inset-right))',
+        }}
+      >
+        {/* Top Row: ULT · ABILITY · JUMP */}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onPointerDown={(e) => {
               e.stopPropagation();
-              onAimToggle(!isAiming);
+              onUltimate();
             }}
-            className={`w-12 h-12 rounded-full border-[3px] border-slate-950 flex flex-col items-center justify-center shadow-[0_4px_0_#020617] active:translate-y-0.5 ${
-              isAiming ? 'bg-amber-400 text-slate-950' : 'bg-slate-900/85 text-amber-300'
+            className={`relative w-11 h-11 rounded-full border-[2.5px] border-slate-950 flex flex-col items-center justify-center shadow-[0_3px_0_#020617] active:translate-y-0.5 overflow-hidden ${
+              ultimateActive
+                ? 'bg-gradient-to-b from-fuchsia-400 to-amber-400 text-slate-950 shadow-[0_0_14px_rgba(250,204,21,0.8)]'
+                : ultimatePct >= 1
+                ? 'bg-gradient-to-b from-amber-300 via-yellow-400 to-orange-500 text-slate-950 shadow-[0_0_12px_rgba(250,204,21,0.65)]'
+                : 'bg-slate-900/85 text-slate-300'
             }`}
-            aria-label="Aim Zoom"
+            style={
+              ultimatePct < 1
+                ? {
+                    backgroundImage: `conic-gradient(rgba(250,204,21,0.55) ${Math.round(
+                      Math.max(0, Math.min(1, ultimatePct)) * 360
+                    )}deg, rgba(15,23,42,0.88) 0deg)`,
+                  }
+                : undefined
+            }
+            aria-label="Ultimate"
           >
-            <Crosshair className="w-5 h-5" />
-            <span className="text-[8px] font-display font-extrabold leading-none">AIM</span>
+            <Sparkles className="w-4 h-4 relative z-10" />
+            <span className="text-[7px] font-display font-extrabold leading-none relative z-10">ULT</span>
           </button>
 
           <button
             type="button"
             onPointerDown={(e) => {
               e.stopPropagation();
-              onReload();
+              onAbility();
             }}
-            className={`w-12 h-12 rounded-full border-[3px] border-slate-950 flex flex-col items-center justify-center shadow-[0_4px_0_#020617] active:translate-y-0.5 ${
-              reloading ? 'bg-amber-500 text-slate-950' : 'bg-slate-900/85 text-white'
+            className={`w-11 h-11 rounded-full border-[2.5px] border-slate-950 flex flex-col items-center justify-center shadow-[0_3px_0_#020617] active:translate-y-0.5 ${
+              abilityReady
+                ? 'bg-gradient-to-b from-sky-300 to-cyan-500 text-slate-950'
+                : 'bg-slate-900/80 text-slate-500'
             }`}
-            aria-label="Reload"
+            aria-label="Ability"
           >
-            <RotateCw className="w-4 h-4" />
-            <span className="text-[8px] font-display font-extrabold leading-none mt-0.5">RLD</span>
+            <Zap className="w-4 h-4" />
+            <span className="text-[7px] font-display font-extrabold leading-none">SKL</span>
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onJump();
+            }}
+            className="w-11 h-11 rounded-full bg-slate-900/85 border-[2.5px] border-slate-950 text-sky-300 flex flex-col items-center justify-center shadow-[0_3px_0_#020617] active:translate-y-0.5"
+            aria-label="Jump"
+          >
+            <ArrowUp className="w-4 h-4" />
+            <span className="text-[7px] font-display font-extrabold leading-none">JMP</span>
           </button>
         </div>
 
-        <div className="flex flex-col items-center gap-2">
-          <div className="flex items-center gap-2">
+        {/* Bottom Row: AIM + RLD alongside primary FIRE */}
+        <div className="flex items-end gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onPointerDown={(e) => {
                 e.stopPropagation();
-                onUltimate();
+                onAimToggle(!isAiming);
               }}
-              className={`relative w-12 h-12 rounded-full border-[3px] border-slate-950 flex flex-col items-center justify-center shadow-[0_4px_0_#020617] active:translate-y-0.5 overflow-hidden ${
-                ultimateActive
-                  ? 'bg-gradient-to-b from-fuchsia-400 to-amber-400 text-slate-950 shadow-[0_0_16px_rgba(250,204,21,0.8)]'
-                  : ultimatePct >= 1
-                  ? 'bg-gradient-to-b from-amber-300 via-yellow-400 to-orange-500 text-slate-950 shadow-[0_0_14px_rgba(250,204,21,0.65)]'
-                  : 'bg-slate-900/80 text-slate-400'
+              className={`w-11 h-11 rounded-full border-[2.5px] border-slate-950 flex flex-col items-center justify-center shadow-[0_3px_0_#020617] active:translate-y-0.5 ${
+                isAiming ? 'bg-amber-400 text-slate-950' : 'bg-slate-900/85 text-amber-300'
               }`}
-              style={
-                ultimatePct < 1
-                  ? {
-                      backgroundImage: `conic-gradient(rgba(250,204,21,0.55) ${Math.round(
-                        Math.max(0, Math.min(1, ultimatePct)) * 360
-                      )}deg, rgba(15,23,42,0.85) 0deg)`,
-                    }
-                  : undefined
-              }
-              aria-label="Ultimate"
+              aria-label="Aim Zoom"
             >
-              <Sparkles className="w-4 h-4 relative z-10" />
-              <span className="text-[8px] font-display font-extrabold leading-none relative z-10">ULT</span>
+              <Crosshair className="w-4 h-4" />
+              <span className="text-[7px] font-display font-extrabold leading-none">AIM</span>
             </button>
+
             <button
               type="button"
               onPointerDown={(e) => {
                 e.stopPropagation();
-                onAbility();
+                onReload();
               }}
-              className={`w-12 h-12 rounded-full border-[3px] border-slate-950 flex flex-col items-center justify-center shadow-[0_4px_0_#020617] active:translate-y-0.5 ${
-                abilityReady
-                  ? 'bg-gradient-to-b from-sky-300 to-cyan-500 text-slate-950'
-                  : 'bg-slate-900/75 text-slate-500'
+              className={`w-11 h-11 rounded-full border-[2.5px] border-slate-950 flex flex-col items-center justify-center shadow-[0_3px_0_#020617] active:translate-y-0.5 ${
+                reloading ? 'bg-amber-500 text-slate-950' : 'bg-slate-900/85 text-white'
               }`}
-              aria-label="Ability"
+              aria-label="Reload"
             >
-              <Zap className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onJump();
-              }}
-              className="w-12 h-12 rounded-full bg-slate-900/85 border-[3px] border-slate-950 text-sky-300 flex items-center justify-center shadow-[0_4px_0_#020617] active:translate-y-0.5"
-              aria-label="Jump"
-            >
-              <ArrowUp className="w-5 h-5" />
+              <RotateCw className="w-4 h-4" />
+              <span className="text-[7px] font-display font-extrabold leading-none mt-0.5">RLD</span>
             </button>
           </div>
 
@@ -224,11 +241,11 @@ export function MobileControls({
               onFire(false);
             }}
             onPointerCancel={() => onFire(false)}
-            className="w-20 h-20 rounded-full bg-gradient-to-b from-rose-500 to-red-700 border-[4px] border-slate-950 text-white flex flex-col items-center justify-center shadow-[0_6px_0_#020617] active:translate-y-0.5 active:brightness-110"
+            className="w-[68px] h-[68px] rounded-full bg-gradient-to-b from-rose-500 to-red-700 border-[3.5px] border-slate-950 text-white flex flex-col items-center justify-center shadow-[0_5px_0_#020617] active:translate-y-0.5 active:brightness-110"
             aria-label="Fire"
           >
-            <Flame className="w-7 h-7" />
-            <span className="font-display text-[11px] font-extrabold uppercase leading-none">FIRE</span>
+            <Flame className="w-6 h-6" />
+            <span className="font-display text-[10px] font-extrabold uppercase leading-none">FIRE</span>
           </button>
         </div>
       </div>

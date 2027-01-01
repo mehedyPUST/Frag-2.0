@@ -343,7 +343,7 @@ export function HeroModelViewer({
       backEchoMat.map = tex;
       backEchoMat.needsUpdate = true;
 
-      const baseH = specRef.current.id === 'vlad' ? 2.65 : specRef.current.id === 'brute' ? 2.45 : 2.38;
+      const baseH = specRef.current.id === 'titan' ? 2.6 : 2.38;
       const img = tex.image as { width?: number; height?: number } | undefined;
       const aspect = img && img.width && img.height ? img.width / img.height : 0.68;
       heroMesh.scale.set(baseH * aspect * (flipX ? -1 : 1), baseH, 1);
@@ -519,8 +519,7 @@ export function HeroModelViewer({
             : views.front;
         const img = tex.image as { width?: number; height?: number } | undefined;
         if (img && img.width && img.height) {
-          const baseH =
-            specRef.current.id === 'vlad' ? 2.65 : specRef.current.id === 'brute' ? 2.45 : 2.38;
+          const baseH = specRef.current.id === 'titan' ? 2.6 : 2.38;
           const flipX = !views.isSingleArt && currentKey === 'sideL';
           const aspect = img.width / img.height;
           heroMesh.scale.set(baseH * aspect * (flipX ? -1 : 1), baseH, 1);

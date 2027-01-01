@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Compact height variant for mobile landscape screens (e.g. 667x375, 844x390, 915x412) */
+@custom-variant short (@media (max-height: 520px));
+
 @theme {
   --font-display: "Barlow Condensed", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
@@ -11,12 +14,30 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
     font-family: var(--font-sans);
     touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
+}
+
+.safe-px {
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+}
+
+.safe-pt {
+  padding-top: max(0.4rem, env(safe-area-inset-top));
+}
+
+.safe-pb {
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
 }
 
 .font-display {

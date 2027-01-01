@@ -36,79 +36,84 @@ class GameAudio {
     const now = this.ctx.currentTime;
     const g = isPlayer ? 1.0 : 0.16;
 
-    if (hero === 'dan') {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(680 + Math.random() * 80, now);
-      osc.frequency.exponentialRampToValueAtTime(175, now + 0.075);
-      gain.gain.setValueAtTime(0.1 * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-      osc.connect(gain).connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.09);
-    } else if (hero === 'vlad') {
-      this.playNoiseBurst(0.08, 1200, 0.1 * g);
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(920, now);
-      osc.frequency.exponentialRampToValueAtTime(140, now + 0.16);
-      gain.gain.setValueAtTime(0.12 * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
-      osc.connect(gain).connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.18);
-    } else if (hero === 'longshot') {
-      this.playNoiseBurst(0.11, 2000, 0.14 * g);
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(1440, now);
-      osc.frequency.exponentialRampToValueAtTime(210, now + 0.21);
-      gain.gain.setValueAtTime(0.15 * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(gain).connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.23);
-    } else if (hero === 'baron') {
+    if (hero === 'ranger') {
+      this.playNoiseBurst(0.045, 1600, 0.08 * g);
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(520 + Math.random() * 60, now);
-      osc.frequency.exponentialRampToValueAtTime(240, now + 0.14);
-      gain.gain.setValueAtTime(0.08 * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(1100, now);
-      filter.Q.setValueAtTime(2.5, now);
-      osc.connect(filter).connect(gain).connect(this.ctx.destination);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.065);
+      gain.gain.setValueAtTime(0.09 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.connect(gain).connect(this.ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.16);
-    } else if (hero === 'brutus') {
-      this.playNoiseBurst(0.14, 320, 0.18 * g);
+      osc.stop(now + 0.08);
+    } else if (hero === 'titan') {
+      this.playNoiseBurst(0.14, 340, 0.19 * g);
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(160, now);
-      osc.frequency.exponentialRampToValueAtTime(48, now + 0.18);
-      gain.gain.setValueAtTime(0.22 * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.frequency.setValueAtTime(175, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.19);
+      gain.gain.setValueAtTime(0.24 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
       osc.connect(gain).connect(this.ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.21);
-    } else {
+      osc.stop(now + 0.22);
+    } else if (hero === 'vex') {
+      this.playNoiseBurst(0.11, 2100, 0.15 * g);
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(280, now);
-      osc.frequency.exponentialRampToValueAtTime(88, now + 0.16);
-      gain.gain.setValueAtTime(0.17 * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.frequency.setValueAtTime(1520, now);
+      osc.frequency.exponentialRampToValueAtTime(220, now + 0.22);
+      gain.gain.setValueAtTime(0.15 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
       osc.connect(gain).connect(this.ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.19);
+      osc.stop(now + 0.24);
+    } else if (hero === 'luna') {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(980 + Math.random() * 90, now);
+      osc.frequency.exponentialRampToValueAtTime(520, now + 0.09);
+      gain.gain.setValueAtTime(0.085 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.11);
+    } else if (hero === 'bolt') {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'square';
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1600, now);
+      filter.Q.setValueAtTime(3.0, now);
+      osc.frequency.setValueAtTime(760 + Math.random() * 110, now);
+      osc.frequency.exponentialRampToValueAtTime(260, now + 0.085);
+      gain.gain.setValueAtTime(0.095 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      osc.connect(filter).connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    } else {
+      // Drake void tech carbine
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1050, now);
+      filter.Q.setValueAtTime(2.4, now);
+      osc.frequency.setValueAtTime(440 + Math.random() * 50, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 0.11);
+      gain.gain.setValueAtTime(0.09 * g, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(filter).connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
     }
   }
 
