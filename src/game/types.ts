@@ -100,8 +100,8 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     cardGradTo: '#0c4a6e',
     keyHint: '1',
     assets: {
-      portrait: '/assets/aistudio/image_53b8daca.png',
-      art: '/assets/aistudio/image_53b8daca.png',
+      portrait: '/assets/aistudio/image_0e1c6926.png',
+      art: '/assets/aistudio/image_0e1c6926.png',
     },
   },
   drcrow: {
