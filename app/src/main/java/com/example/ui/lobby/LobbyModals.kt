@@ -1,0 +1,725 @@
+package com.example.ui.lobby
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.*
+import com.example.ui.FraggoUiState
+import com.example.ui.FraggoViewModel
+import com.example.ui.components.ChestGraphic
+import com.example.ui.components.FragButton
+import com.example.ui.components.abilityVector
+import com.example.ui.theme.*
+import kotlin.math.roundToInt
+
+@Composable
+private fun FragDialogFrame(
+    title: String,
+    subtitle: String? = null,
+    borderColor: Color = FragAmber,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xD8020617))
+                .padding(14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(FragNavyPanel)
+                    .border(3.5.dp, borderColor, RoundedCornerShape(22.dp))
+                    .padding(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title.uppercase(),
+                            fontFamily = DisplayFont,
+                            fontWeight = FontWeight.Black,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 24.sp,
+                            color = borderColor,
+                            lineHeight = 24.sp,
+                        )
+                        if (subtitle != null) {
+                            Text(subtitle, fontFamily = BodyFont, fontSize = 11.sp, color = Color(0xFF94A3B8))
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(FragOutline)
+                            .border(1.5.dp, Color(0xFF334155), RoundedCornerShape(10.dp)),
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+fun LobbyModalsHost(state: FraggoUiState, vm: FraggoViewModel) {
+    // Chest Reveal
+    state.chestReveal?.let { roll ->
+        FragDialogFrame(
+            title = roll.chestName,
+            subtitle = "Loot Unlocked!",
+            borderColor = Color(roll.tier.colorHex),
+            onDismiss = { vm.closeChestReveal() },
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ChestGraphic(roll.tier, size = 68.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RewardPill("+${roll.coins} Coins", FragAmber)
+                    RewardPill("+${roll.gems} Gems", FragFuchsia)
+                    RewardPill("+${roll.gifts} Gifts", FragPink)
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(roll.cards.entries.toList()) { (heroId, amt) ->
+                        val h = FraggoData.heroById(heroId)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(FragSlateCard)
+                                .border(2.dp, Color(h.rarity.hex), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(h.portraitRes),
+                                contentDescription = h.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)),
+                            )
+                            Text("${h.name} +$amt", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 13.sp, color = Color.White)
+                        }
+                    }
+                }
+                FragButton(
+                    text = "Awesome!",
+                    modifier = Modifier.width(160.dp),
+                    gradient = Brush.verticalGradient(listOf(FragLime, FragGreen)),
+                    textColor = FragOutline,
+                    onClick = { vm.closeChestReveal() },
+                )
+            }
+        }
+    }
+
+    // Missions & FRAG Pass
+    if (state.showMissions) {
+        FragDialogFrame(
+            title = if (state.missionSubTab == "pass") "FRAG Pass" else "Daily Quests",
+            subtitle = "Season XP: ${state.lobby.seasonXp} · Tier ${1 + state.lobby.seasonXp / 250}",
+            borderColor = FragSky,
+            onDismiss = { vm.setShowMissions(false) },
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FragButton(
+                    text = "Daily Quests",
+                    modifier = Modifier.weight(1f),
+                    height = 36.dp,
+                    gradient = if (state.missionSubTab == "daily") Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep))
+                    else Brush.verticalGradient(listOf(FragSlateCard, FragOutline)),
+                    textColor = if (state.missionSubTab == "daily") FragOutline else Color.White,
+                    onClick = { vm.setMissionSubTab("daily") },
+                )
+                FragButton(
+                    text = "FRAG Pass",
+                    modifier = Modifier.weight(1f),
+                    height = 36.dp,
+                    gradient = if (state.missionSubTab == "pass") Brush.verticalGradient(listOf(FragSky, FragBlueDeep))
+                    else Brush.verticalGradient(listOf(FragSlateCard, FragOutline)),
+                    onClick = { vm.setMissionSubTab("pass") },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                if (state.missionSubTab == "daily") {
+                    items(FraggoData.DAILY_MISSIONS) { m ->
+                        val cur = m.currentValue(state.profile).coerceAtMost(m.goal)
+                        val claimed = m.id in state.lobby.claimedMissions
+                        val ready = cur >= m.goal && !claimed
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(FragSlateCard)
+                                .border(1.5.dp, if (ready) FragLime else Color(0xFF334155), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(m.title, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 15.sp, color = Color.White)
+                                Text("$cur/${m.goal} · +${m.coins}C +${m.gems}G +${m.gifts} Gifts", fontFamily = BodyFont, fontSize = 10.sp, color = Color(0xFF94A3B8))
+                            }
+                            FragButton(
+                                text = if (claimed) "Done" else if (ready) "Claim" else "$cur/${m.goal}",
+                                enabled = ready,
+                                modifier = Modifier.width(88.dp),
+                                height = 34.dp,
+                                gradient = Brush.verticalGradient(listOf(FragLime, FragGreen)),
+                                textColor = FragOutline,
+                                onClick = { vm.claimMission(m) },
+                            )
+                        }
+                    }
+                } else {
+                    items(FraggoData.SEASON_PASS_TIERS) { t ->
+                        val claimed = t.id in state.lobby.claimedSeasonTiers
+                        val ready = state.lobby.seasonXp >= t.xpRequired && !claimed
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(FragSlateCard)
+                                .border(1.5.dp, if (ready) FragAmber else Color(0xFF334155), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${t.xpRequired} XP · ${t.label}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 15.sp, color = Color.White)
+                            }
+                            FragButton(
+                                text = if (claimed) "Done" else if (ready) "Claim" else "Locked",
+                                enabled = ready,
+                                modifier = Modifier.width(88.dp),
+                                height = 34.dp,
+                                gradient = Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep)),
+                                textColor = FragOutline,
+                                onClick = { vm.claimSeasonTier(t) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Trophy Road
+    if (state.showTrophyModal) {
+        FragDialogFrame(
+            title = "Trophy Road",
+            subtitle = "Current Trophies: ${state.profile.trophies} · ${FraggoData.getArenaForTrophies(state.profile.trophies).first}",
+            borderColor = FragAmber,
+            onDismiss = { vm.setShowTrophyModal(false) },
+        ) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                items(FraggoData.TROPHY_ROAD) { t ->
+                    val claimed = t.id in state.lobby.claimedTrophyTiers
+                    val ready = state.profile.trophies >= t.trophies && !claimed
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(FragSlateCard)
+                            .border(1.5.dp, if (ready) FragAmber else Color(0xFF334155), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${t.trophies}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 18.sp, color = FragAmber, modifier = Modifier.width(46.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${t.arena} · ${t.label}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 15.sp, color = Color.White)
+                        }
+                        FragButton(
+                            text = if (claimed) "Done" else if (ready) "Claim" else "Locked",
+                            enabled = ready,
+                            modifier = Modifier.width(88.dp),
+                            height = 34.dp,
+                            gradient = Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep)),
+                            textColor = FragOutline,
+                            onClick = { vm.claimTrophyTier(t) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Gifts Hunt
+    if (state.showGiftsModal) {
+        FragDialogFrame(
+            title = "Gifts Hunt Event",
+            subtitle = "Collected Gifts: ${state.lobby.gifts}",
+            borderColor = FragPink,
+            onDismiss = { vm.setShowGiftsModal(false) },
+        ) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                items(FraggoData.GIFTS_HUNT_TIERS) { t ->
+                    val claimed = t.id in state.lobby.claimedGiftsTiers
+                    val ready = state.lobby.gifts >= t.giftsRequired && !claimed
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(FragSlateCard)
+                            .border(1.5.dp, if (ready) FragPink else Color(0xFF334155), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("${t.giftsRequired}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 18.sp, color = FragPink, modifier = Modifier.width(46.dp))
+                        Text(t.label, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 15.sp, color = Color.White, modifier = Modifier.weight(1f))
+                        FragButton(
+                            text = if (claimed) "Done" else if (ready) "Claim" else "Locked",
+                            enabled = ready,
+                            modifier = Modifier.width(88.dp),
+                            height = 34.dp,
+                            gradient = Brush.verticalGradient(listOf(FragPink, Color(0xFF9D174D))),
+                            onClick = { vm.claimGiftsTier(t) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Lottery Wheel
+    if (state.showLotteryModal) {
+        val freeAvail = state.lobby.lotteryFreeUsedDate != vm.todayKey()
+        val animatedAngle by animateFloatAsState(
+            targetValue = state.lotteryRotation,
+            animationSpec = tween(durationMillis = 2000, easing = FastOutSlowInEasing),
+            label = "wheel_spin",
+        )
+        FragDialogFrame(
+            title = "Lucky Lottery Wheel",
+            subtitle = "Win Coins & Gems daily!",
+            borderColor = FragAmber,
+            onDismiss = { vm.setShowLotteryModal(false) },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Box(modifier = Modifier.size(168.dp), contentAlignment = Alignment.Center) {
+                    Canvas(
+                        modifier = Modifier
+                            .size(156.dp)
+                            .graphicsLayer { rotationZ = animatedAngle },
+                    ) {
+                        val sweep = 360f / FraggoData.LOTTERY_SLICES.size
+                        FraggoData.LOTTERY_SLICES.forEachIndexed { idx, slice ->
+                            drawArc(
+                                color = Color(slice.colorHex),
+                                startAngle = idx * sweep - 90f,
+                                sweepAngle = sweep,
+                                useCenter = true,
+                                size = Size(size.width, size.height),
+                            )
+                            drawArc(
+                                color = FragOutline,
+                                startAngle = idx * sweep - 90f,
+                                sweepAngle = sweep,
+                                useCenter = true,
+                                style = Stroke(width = 3f),
+                            )
+                        }
+                        drawCircle(FragAmber, radius = 16f, center = center)
+                        drawCircle(FragOutline, radius = 16f, center = center, style = Stroke(width = 4f))
+                    }
+                    // Top pointer triangle
+                    Canvas(modifier = Modifier.align(Alignment.TopCenter).size(20.dp)) {
+                        val p = Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(size.width, 0f)
+                            lineTo(size.width / 2f, size.height)
+                            close()
+                        }
+                        drawPath(p, Color.White)
+                        drawPath(p, FragOutline, style = Stroke(width = 2.5f))
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = state.lotteryResult ?: "Tap Spin to win Coins or Gems!",
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 18.sp,
+                        color = if (state.lotteryResult != null) FragLime else Color.White,
+                    )
+                    FragButton(
+                        text = if (state.lotterySpinning) "Spinning..." else if (freeAvail) "Free Spin!" else "Spin (25 Gems)",
+                        enabled = !state.lotterySpinning,
+                        gradient = if (freeAvail) Brush.verticalGradient(listOf(FragLime, FragGreen))
+                        else Brush.verticalGradient(listOf(FragFuchsia, FragViolet)),
+                        textColor = FragOutline,
+                        onClick = { vm.spinLottery(freeAvail) },
+                    )
+                    Text(
+                        "Prizes: 120C · 250C · 500C · 8G · 15G · 30G",
+                        fontFamily = BodyFont,
+                        fontSize = 10.sp,
+                        color = Color(0xFF94A3B8),
+                    )
+                }
+            }
+        }
+    }
+
+    // Piggy Gem Bank
+    if (state.showPiggyModal) {
+        val bonus = ((20 + state.profile.matches * 15 + state.profile.wins * 20).coerceAtMost(120) - state.lobby.piggyClaimedCount).coerceAtLeast(0)
+        FragDialogFrame(
+            title = "Piggy Gem Bank",
+            subtitle = "Fills up as you play matches & earn wins!",
+            borderColor = FragFuchsia,
+            onDismiss = { vm.setShowPiggyModal(false) },
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(FragFuchsia.copy(alpha = 0.2f))
+                        .border(3.dp, FragFuchsia, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Savings, contentDescription = null, tint = FragFuchsia, modifier = Modifier.size(36.dp))
+                }
+                Text("+$bonus GEMS READY", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 28.sp, color = FragAmber)
+                FragButton(
+                    text = if (bonus > 0) "Smash & Claim" else "Play More Matches",
+                    enabled = bonus > 0,
+                    modifier = Modifier.width(200.dp),
+                    gradient = Brush.verticalGradient(listOf(FragFuchsia, FragViolet)),
+                    textColor = FragOutline,
+                    onClick = { vm.claimPiggyBank() },
+                )
+            }
+        }
+    }
+
+    // Friends & Social
+    if (state.showFriendsModal) {
+        var friendInput by remember { mutableStateOf("") }
+        FragDialogFrame(
+            title = "Friends & Social",
+            subtitle = "${state.lobby.friends.count { it.online }} online now",
+            borderColor = FragSky,
+            onDismiss = { vm.setShowFriendsModal(false) },
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = friendInput,
+                    onValueChange = { if (it.length <= 16) friendInput = it },
+                    placeholder = { Text("Add pilot name...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                FragButton(
+                    text = "Add",
+                    modifier = Modifier.width(78.dp),
+                    onClick = {
+                        vm.addFriend(friendInput)
+                        friendInput = ""
+                    },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                items(state.lobby.friends) { f ->
+                    val h = FraggoData.heroById(f.heroId)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(FragSlateCard)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Image(painterResource(h.portraitRes), f.name, contentScale = ContentScale.Crop, modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(f.name, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 15.sp, color = Color.White)
+                            Text(if (f.online) "Online · ${f.trophies} Trophies" else "Offline · ${f.trophies} Trophies", fontSize = 10.sp, color = if (f.online) FragEmerald else Color(0xFF94A3B8))
+                        }
+                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(if (f.online) FragEmerald else Color(0xFF64748B)))
+                    }
+                }
+            }
+        }
+    }
+
+    // Gift Codes
+    if (state.showGiftModal) {
+        var code by remember { mutableStateOf("") }
+        FragDialogFrame(
+            title = "Redeem Gift Codes",
+            subtitle = "Unlock free coins, gems, and exclusive skins!",
+            borderColor = FragPurple,
+            onDismiss = { vm.setShowGiftModal(false) },
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.uppercase() },
+                    placeholder = { Text("Enter FRAGGO / FREESKIN / SOLARIS") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                FragButton(
+                    text = "Redeem",
+                    modifier = Modifier.width(96.dp),
+                    gradient = Brush.verticalGradient(listOf(FragPurple, FragViolet)),
+                    onClick = { vm.redeemCode(code) },
+                )
+            }
+            if (state.codeError.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(state.codeError, fontSize = 11.sp, color = FragRose, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(8.dp))
+            FraggoData.GIFT_CODES.forEach { g ->
+                val done = g.code in state.profile.redeemedCodes
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(FragSlateCard)
+                        .clickable(enabled = !done) { code = g.code }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(g.code, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 15.sp, color = FragAmber, modifier = Modifier.width(86.dp))
+                    Text(g.label, fontSize = 11.sp, color = Color(0xFFCBD5E1), modifier = Modifier.weight(1f))
+                    Text(if (done) "USED" else "TAP", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 11.sp, color = if (done) Color(0xFF64748B) else FragLime)
+                }
+            }
+        }
+    }
+
+    // Settings
+    if (state.showSettings) {
+        FragDialogFrame(
+            title = "Settings",
+            subtitle = "Audio, Controls & Camera Preferences",
+            borderColor = FragSky,
+            onDismiss = { vm.setShowSettings(false) },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FragButton(
+                        text = if (state.lobby.muted) "SFX: MUTED" else "SFX: ON",
+                        icon = if (state.lobby.muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                        modifier = Modifier.weight(1f),
+                        gradient = if (state.lobby.muted) Brush.verticalGradient(listOf(FragCrimson, Color(0xFF7F1D1D)))
+                        else Brush.verticalGradient(listOf(FragLime, FragGreen)),
+                        textColor = if (state.lobby.muted) Color.White else FragOutline,
+                        onClick = { vm.toggleMute() },
+                    )
+                    FragButton(
+                        text = if (state.lobby.autoFire) "AUTO-FIRE: ON" else "AUTO-FIRE: OFF",
+                        modifier = Modifier.weight(1f),
+                        gradient = if (state.lobby.autoFire) Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep))
+                        else Brush.verticalGradient(listOf(FragSlateCard, FragOutline)),
+                        textColor = if (state.lobby.autoFire) FragOutline else Color.White,
+                        onClick = { vm.toggleAutoFire() },
+                    )
+                }
+                FragButton(
+                    text = "AIM VIEW: ${if (state.lobby.cameraMode == CameraMode.FIRST) "FIRST-PERSON" else "THIRD-PERSON"}",
+                    icon = Icons.Filled.Videocam,
+                    gradient = Brush.verticalGradient(listOf(FragSky, FragBlueDeep)),
+                    onClick = { vm.toggleCameraMode() },
+                )
+                Column {
+                    Text(
+                        "LOOK SENSITIVITY: ${(state.lobby.sensitivity * 100).roundToInt()}%",
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 14.sp,
+                        color = FragAmber,
+                    )
+                    Slider(
+                        value = state.lobby.sensitivity,
+                        onValueChange = { vm.setSensitivity(it) },
+                        valueRange = 0.4f..2.0f,
+                    )
+                }
+            }
+        }
+    }
+
+    // Hero Inspector & Skin Unlocker
+    state.showHeroInspector?.let { heroId ->
+        val h = FraggoData.heroById(heroId)
+        val lvl = state.profile.heroLevels[heroId] ?: 1
+        val bonus = FraggoData.getLevelBonus(lvl)
+        val upgradeCost = FraggoData.getUpgradeCost(lvl)
+        val skins = FraggoData.HERO_SKINS[heroId] ?: emptyList()
+        val unlockedSkins = state.profile.unlockedSkins[heroId] ?: listOf("default")
+        val equippedSkin = state.profile.equippedSkins[heroId] ?: "default"
+
+        FragDialogFrame(
+            title = h.name,
+            subtitle = "${h.tagline} · ${h.role.label} · ${h.rarity.label}",
+            borderColor = h.accent,
+            onDismiss = { vm.setShowHeroInspector(null) },
+        ) {
+            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Hero Portrait Column
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(126.dp)) {
+                    Image(
+                        painter = painterResource(h.artRes),
+                        contentDescription = h.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(width = 120.dp, height = 142.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Brush.verticalGradient(listOf(Color(h.gradFrom), Color(h.gradTo))))
+                            .border(2.5.dp, h.accent, RoundedCornerShape(14.dp)),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FragButton(
+                        text = "UP LV${lvl + 1} (${upgradeCost}C)",
+                        fontSize = 12.sp,
+                        height = 36.dp,
+                        gradient = Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep)),
+                        textColor = FragOutline,
+                        onClick = { vm.upgradeHero(heroId) },
+                    )
+                }
+                // Stats + Abilities + Skins
+                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item { Text(h.bio, fontSize = 11.sp, color = Color(0xFFCBD5E1)) }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            RewardPill("HP ${(h.maxHp * bonus).roundToInt()}", FragEmerald)
+                            RewardPill("DMG ${(h.damage * bonus).roundToInt()}", FragRose)
+                            RewardPill("SPD ${h.speed.roundToInt()}", FragSky)
+                        }
+                    }
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(FragSlateCard)
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(abilityVector(h.abilityIcon), null, tint = h.accent, modifier = Modifier.size(22.dp))
+                            Column {
+                                Text("SKILL: ${h.abilityName}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 13.sp, color = h.accent)
+                                Text(h.abilityDesc, fontSize = 10.sp, color = Color(0xFFCBD5E1))
+                            }
+                        }
+                    }
+                    item {
+                        Text("SKINS", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 13.sp, color = FragAmber)
+                        Spacer(Modifier.height(4.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(skins) { skin ->
+                                val isUnlocked = skin.id in unlockedSkins
+                                val isEq = equippedSkin == skin.id
+                                Column(
+                                    modifier = Modifier
+                                        .width(102.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(FragSlateCard)
+                                        .border(2.dp, if (isEq) FragAmber else Color(skin.auraHex).copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                        .clickable { vm.unlockOrEquipSkin(heroId, skin) }
+                                        .padding(6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(skin.name, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White, maxLines = 1, textAlign = TextAlign.Center)
+                                    Text(
+                                        text = when {
+                                            isEq -> "EQUIPPED"
+                                            isUnlocked -> "EQUIP"
+                                            skin.unlockType == "coins" -> "${skin.cost} COINS"
+                                            skin.unlockType == "gems" -> "${skin.cost} GEMS"
+                                            else -> "CODE: ${skin.codeName}"
+                                        },
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 10.sp,
+                                        color = if (isEq) FragAmber else if (isUnlocked) FragLime else Color(skin.auraHex),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RewardPill(label: String, color: Color) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(color.copy(alpha = 0.16f))
+            .border(1.5.dp, color, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(label, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 12.sp, color = color)
+    }
+}
