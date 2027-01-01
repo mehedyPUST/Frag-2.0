@@ -17,6 +17,7 @@ import com.example.data.CameraMode
 import com.example.data.FraggoData
 import com.example.data.Team
 import com.example.game.ArenaEngine
+import com.example.ui.components.drawHero3DMesh
 import com.example.ui.theme.*
 import kotlin.math.*
 
@@ -259,62 +260,64 @@ fun ArenaRenderer(
             })
         }
 
-        // Heroes
+        // Heroes — full articulated 3D models facing real yaw direction
         for (u in engine.units) {
             if (!u.alive || (u.isPlayer && isFirst)) continue
-            val p = project(u.x, u.y + 1.35f, u.z) ?: continue
-            val bodyH = (2.65f * p.scale).coerceIn(14f, 260f)
-            val bodyW = bodyH * 0.54f
+            val feet = project(u.x, u.y, u.z) ?: continue
+            if (feet.depth > 115f) continue
             val teamCol = if (u.team == Team.BLUE) FragSky else FragRose
-            val heroCol = if (u.hurtFlash > 0.2f) Color.White else u.hero.accent
-            drawList.add(p.depth to {
+            val pxPerUnit = (1.12f * feet.scale).coerceIn(8f, 115f)
+            val skin = FraggoData.getEquippedSkin(engine.profile, u.hero.id)
+            // Compute hero yaw relative to camera facing (+Z faces camera in mesh local space)
+            val relYaw = (PI.toFloat() - (u.yaw - player.yaw))
+            val walkAmp = if (u.isPlayer) hypot(engine.moveX, engine.moveY).coerceIn(0f, 1f) else 0.72f
+            val animPhase = (engine.renderTick * 0.14f) + (u.id.hashCode() and 0xFF) * 0.1f
+
+            drawList.add(feet.depth to {
                 // Ground shadow
                 drawOval(
-                    color = Color.Black.copy(alpha = 0.42f),
-                    topLeft = Offset(p.x - bodyW * 0.58f, p.y + bodyH * 0.46f),
-                    size = Size(bodyW * 1.16f, bodyW * 0.34f),
+                    color = Color.Black.copy(alpha = 0.44f),
+                    topLeft = Offset(feet.x - pxPerUnit * 0.62f, feet.y - pxPerUnit * 0.16f),
+                    size = Size(pxPerUnit * 1.24f, pxPerUnit * 0.34f),
                 )
-                // Team ring
+                // Team ring on ground
                 drawOval(
-                    color = teamCol.copy(alpha = 0.72f),
-                    topLeft = Offset(p.x - bodyW * 0.62f, p.y + bodyH * 0.42f),
-                    size = Size(bodyW * 1.24f, bodyW * 0.38f),
-                    style = Stroke(width = 2.5f),
+                    color = teamCol.copy(alpha = 0.85f),
+                    topLeft = Offset(feet.x - pxPerUnit * 0.66f, feet.y - pxPerUnit * 0.18f),
+                    size = Size(pxPerUnit * 1.32f, pxPerUnit * 0.38f),
+                    style = Stroke(width = (pxPerUnit * 0.08f).coerceIn(1.5f, 4f)),
                 )
-                // Torso
-                drawRoundRect(
-                    color = heroCol,
-                    topLeft = Offset(p.x - bodyW * 0.44f, p.y - bodyH * 0.16f),
-                    size = Size(bodyW * 0.88f, bodyH * 0.62f),
-                    cornerRadius = CornerRadius(bodyW * 0.18f),
+                // Real 3D articulated character mesh
+                drawHero3DMesh(
+                    hero = u.hero,
+                    centerX = feet.x,
+                    feetY = feet.y,
+                    pxPerUnit = pxPerUnit,
+                    yaw = relYaw,
+                    pitch = -0.06f,
+                    animPhase = animPhase,
+                    walkAmp = walkAmp,
+                    recoil = u.muzzleFlash,
+                    skinTintHex = if (u.isPlayer || u.team == Team.BLUE) skin.tintHex else null,
+                    skinAuraHex = if (u.team == Team.BLUE) skin.auraHex else 0xFFFB7185L,
+                    flashWhite = u.hurtFlash > 0.22f,
+                    outlineWidth = (pxPerUnit / 36f).coerceIn(0.6f, 2.0f),
                 )
-                drawRoundRect(
-                    color = FragOutline,
-                    topLeft = Offset(p.x - bodyW * 0.44f, p.y - bodyH * 0.16f),
-                    size = Size(bodyW * 0.88f, bodyH * 0.62f),
-                    cornerRadius = CornerRadius(bodyW * 0.18f),
-                    style = Stroke(width = 2.2f),
-                )
-                // Head & visor
-                val headR = bodyW * 0.33f
-                drawCircle(Color(u.hero.primaryColor), radius = headR, center = Offset(p.x, p.y - bodyH * 0.34f))
-                drawCircle(FragOutline, radius = headR, center = Offset(p.x, p.y - bodyH * 0.34f), style = Stroke(width = 2.2f))
-                drawRect(
-                    color = teamCol,
-                    topLeft = Offset(p.x - headR * 0.65f, p.y - bodyH * 0.36f - headR * 0.2f),
-                    size = Size(headR * 1.3f, headR * 0.42f),
-                )
-                // Muzzle flash
-                if (u.muzzleFlash > 0.1f) {
-                    drawCircle(FragAmber.copy(alpha = u.muzzleFlash), radius = bodyW * 0.35f, center = Offset(p.x + bodyW * 0.45f, p.y + bodyH * 0.02f))
+                // Muzzle flash flare
+                if (u.muzzleFlash > 0.12f) {
+                    drawCircle(
+                        color = FragAmber.copy(alpha = u.muzzleFlash * 0.85f),
+                        radius = (pxPerUnit * 0.34f * u.muzzleFlash).coerceAtLeast(3f),
+                        center = Offset(feet.x + sin(relYaw) * pxPerUnit * 0.55f, feet.y - pxPerUnit * 1.25f),
+                    )
                 }
-                // HP bar for non-player units
+                // HP bar above head for non-player units
                 if (!u.isPlayer) {
-                    val bw = (bodyW * 1.25f).coerceIn(26f, 68f)
+                    val bw = (pxPerUnit * 1.35f).coerceIn(28f, 76f)
                     val pct = (u.hp.toFloat() / u.maxHp).coerceIn(0f, 1f)
-                    val by = p.y - bodyH * 0.62f
-                    drawRect(FragOutline, topLeft = Offset(p.x - bw * 0.5f, by), size = Size(bw, 6f))
-                    drawRect(teamCol, topLeft = Offset(p.x - bw * 0.5f + 1f, by + 1f), size = Size((bw - 2f) * pct, 4f))
+                    val by = feet.y - pxPerUnit * 2.75f
+                    drawRect(FragOutline, topLeft = Offset(feet.x - bw * 0.5f, by), size = Size(bw, 6.5f))
+                    drawRect(teamCol, topLeft = Offset(feet.x - bw * 0.5f + 1f, by + 1f), size = Size((bw - 2f) * pct, 4.5f))
                 }
             })
         }

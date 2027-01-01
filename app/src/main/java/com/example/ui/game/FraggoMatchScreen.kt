@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.*
 import com.example.game.ArenaEngine
+import com.example.gl.ArenaGLView
+import com.example.gl.captureGLFrame
 import com.example.ui.ActiveMatchConfig
 import com.example.ui.FraggoUiState
 import com.example.ui.FraggoViewModel
@@ -79,6 +81,7 @@ fun FraggoMatchScreen(
 
     var renderTick by remember(engine) { mutableLongStateOf(0L) }
     var hud by remember(engine) { mutableStateOf(engine.snapshot()) }
+    var glFrame by remember(engine) { mutableStateOf(engine.captureGLFrame(state.lobby.cameraMode)) }
     var showScoreboard by remember { mutableStateOf(false) }
 
     // Feedback flashes
@@ -120,6 +123,7 @@ fun FraggoMatchScreen(
                     engine.step(dt)
                     renderTick++
                     frameCount++
+                    glFrame = engine.captureGLFrame(state.lobby.cameraMode)
                     // Update HUD snapshot every 2 frames (~30Hz) for crisp responsive UI
                     if (frameCount % 2 == 0 || engine.finished) {
                         hud = engine.snapshot()
@@ -135,11 +139,9 @@ fun FraggoMatchScreen(
     val density = LocalDensity.current
 
     Box(modifier = modifier.fillMaxSize().background(FragNavyDeep)) {
-        // 1. Live 3D-perspective Arena Canvas
-        ArenaRenderer(
-            engine = engine,
-            cameraMode = state.lobby.cameraMode,
-            tick = renderTick,
+        // 1. Live GPU-accelerated OpenGL ES 3D Solaris Arena!
+        ArenaGLView(
+            frame = glFrame,
             modifier = Modifier.fillMaxSize(),
         )
 

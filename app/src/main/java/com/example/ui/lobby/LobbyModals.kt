@@ -621,18 +621,37 @@ fun LobbyModalsHost(state: FraggoUiState, vm: FraggoViewModel) {
             onDismiss = { vm.setShowHeroInspector(null) },
         ) {
             Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Hero Portrait Column
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(126.dp)) {
-                    Image(
-                        painter = painterResource(h.artRes),
-                        contentDescription = h.name,
-                        contentScale = ContentScale.Fit,
+                // Interactive 3D Hero Viewer Column
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(142.dp)) {
+                    Box(
                         modifier = Modifier
-                            .size(width = 120.dp, height = 142.dp)
+                            .size(width = 136.dp, height = 148.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Brush.verticalGradient(listOf(Color(h.gradFrom), Color(h.gradTo))))
                             .border(2.5.dp, h.accent, RoundedCornerShape(14.dp)),
-                    )
+                    ) {
+                        com.example.gl.LobbyGLStageView(
+                            selectedHeroId = h.id,
+                            battleDeck = state.lobby.battleDeck,
+                            profile = state.profile,
+                            showSquad = false,
+                            inspectorMode = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Text(
+                            text = "3D · DRAG",
+                            fontFamily = DisplayFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 8.sp,
+                            color = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(5.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(FragOutline.copy(alpha = 0.75f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     FragButton(
                         text = "UP LV${lvl + 1} (${upgradeCost}C)",

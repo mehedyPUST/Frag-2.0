@@ -117,12 +117,19 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun saveProfile(profile: PlayerProfile) {
-        repo.saveProfile(profile)
-        _state.update { it.copy(profile = profile) }
+    private val stateLock = Any()
+
+    private fun saveProfile(profile: PlayerProfile) = synchronized(stateLock) {
+        val safe = profile.copy(
+            coins = profile.coins.coerceAtLeast(0),
+            gems = profile.gems.coerceAtLeast(0),
+            trophies = profile.trophies.coerceAtLeast(0),
+        )
+        repo.saveProfile(safe)
+        _state.update { it.copy(profile = safe) }
     }
 
-    private fun saveLobby(lobby: LobbyState) {
+    private fun saveLobby(lobby: LobbyState) = synchronized(stateLock) {
         repo.saveLobby(lobby)
         audio.muted = lobby.muted
         _state.update { it.copy(lobby = lobby) }
