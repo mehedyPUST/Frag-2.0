@@ -192,6 +192,28 @@ interface RingFx {
   maxScale: number;
 }
 
+export interface DuelPlayerState {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  heroId: HeroClassId;
+}
+
+export interface DuelShotEvent {
+  sx: number;
+  sy: number;
+  sz: number;
+  ex: number;
+  ey: number;
+  ez: number;
+  color: number;
+}
+
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onMarkersUpdate: (markers: WorldMarker[]) => void;
@@ -201,6 +223,9 @@ export interface EngineCallbacks {
   onPlayerHurt: () => void;
   onProfileUpdate: (profile: PlayerProfile) => void;
   onContextLost: () => void;
+  onDuelLocalShot?: (shot: DuelShotEvent) => void;
+  onDuelHitRemote?: (damage: number, crit: boolean) => void;
+  onDuelLocalDied?: () => void;
 }
 
 const BLUE_SPAWNS: [number, number][] = [
@@ -264,6 +289,10 @@ export class FragEngine {
   private controlledIdx = 0;
   private blueSquadIds: HeroClassId[] = ['ranger', 'titan', 'vex', 'luna'];
   private redSquadIds: HeroClassId[] = ['bolt', 'drake', 'titan', 'vex'];
+  private duelRemoteMode: 'none' | 'network' | 'bot' = 'none';
+  private duelLocalTeam: Team = 'blue';
+  private duelTargetKills = 5;
+  private inputFrozen = false;
   private timeRemaining = MATCH_DURATION;
   private blueScore = 0;
   private redScore = 0;
@@ -349,7 +378,7 @@ export class FragEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.24;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -366,16 +395,17 @@ export class FragEngine {
       Math.max(1, container.clientHeight || window.innerHeight);
     this.camera = new THREE.PerspectiveCamera(62, aspect, 0.15, 380);
 
-    // Procedural studio environment reflections
+    // Subtle studio environment reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.42;
     pmrem.dispose();
 
-    // Ultra-bright FC Mobile style stadium lighting
-    const hemi = new THREE.HemisphereLight(0xcbeeff, 0x3b8f5c, 1.18);
+    // Crisp stadium lighting (balanced so houses & heroes pop without glare)
+    const hemi = new THREE.HemisphereLight(0xbbe6ff, 0x334155, 0.92);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff6dc, 2.45);
+    const sun = new THREE.DirectionalLight(0xfff4d6, 2.05);
     sun.position.set(44, 72, 48);
     sun.castShadow = !this.isSoftwareGl;
     sun.shadow.mapSize.set(2048, 2048);
@@ -389,7 +419,7 @@ export class FragEngine {
     sun.shadow.normalBias = 0.025;
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0x93c5fd, 0.92);
+    const rim = new THREE.DirectionalLight(0x60a5fa, 0.72);
     rim.position.set(-42, 34, -52);
     this.scene.add(rim);
 
@@ -467,16 +497,23 @@ export class FragEngine {
     this.multiKillCount = 0;
     this.multiKillTimer = 0;
 
-    // 4v4 Real Sculpted 3D FRAG Heroes (selected hero guaranteed in Blue slot 1!)
+    // 1v1 Duel or 4v4 Real Sculpted 3D FRAG Heroes
     const lanes = [-14, 14, -4, 4];
     (['blue', 'red'] as Team[]).forEach((team) => {
       const teamIds = team === 'blue' ? this.blueSquadIds : this.redSquadIds;
       teamIds.forEach((heroId, idx) => {
         const spec = HERO_SPECS[heroId];
-        const lvl = team === 'blue' ? this.profile.cardLevels[heroId] ?? 1 : 1;
+        const lvl = this.mode === 'duel1v1' ? 1 : team === 'blue' ? this.profile.cardLevels[heroId] ?? 1 : 1;
         const maxHp = Math.round(spec.maxHp * getLevelBonus(lvl));
         const rig = buildHeroModel(heroId, team, this.assets);
-        const spawn = team === 'blue' ? BLUE_SPAWNS[idx] : RED_SPAWNS[idx];
+        const spawn: [number, number] =
+          this.mode === 'duel1v1'
+            ? team === 'blue'
+              ? [0, 30]
+              : [0, -30]
+            : team === 'blue'
+            ? BLUE_SPAWNS[idx % 4]
+            : RED_SPAWNS[idx % 4];
         const startYaw = team === 'blue' ? 0 : Math.PI;
         rig.root.position.set(spawn[0], 0, spawn[1]);
         this.scene.add(rig.root);
@@ -525,15 +562,18 @@ export class FragEngine {
       });
     });
 
-    // Structures: 2 Bunkers + 1 Core per team
-    const structDefs: { id: string; team: Team; kind: 'bunker' | 'core'; x: number; z: number }[] = [
-      { id: 'b-bunker-l', team: 'blue', kind: 'bunker', x: -13.5, z: 25.5 },
-      { id: 'b-bunker-r', team: 'blue', kind: 'bunker', x: 13.5, z: 25.5 },
-      { id: 'b-core', team: 'blue', kind: 'core', x: 0, z: 39.5 },
-      { id: 'r-bunker-l', team: 'red', kind: 'bunker', x: -13.5, z: -25.5 },
-      { id: 'r-bunker-r', team: 'red', kind: 'bunker', x: 13.5, z: -25.5 },
-      { id: 'r-core', team: 'red', kind: 'core', x: 0, z: -39.5 },
-    ];
+    // Structures: 2 Bunkers + 1 Core per team (skipped in pure 1v1 Duel)
+    const structDefs: { id: string; team: Team; kind: 'bunker' | 'core'; x: number; z: number }[] =
+      this.mode === 'duel1v1'
+        ? []
+        : [
+            { id: 'b-bunker-l', team: 'blue', kind: 'bunker', x: -13.5, z: 25.5 },
+            { id: 'b-bunker-r', team: 'blue', kind: 'bunker', x: 13.5, z: 25.5 },
+            { id: 'b-core', team: 'blue', kind: 'core', x: 0, z: 39.5 },
+            { id: 'r-bunker-l', team: 'red', kind: 'bunker', x: -13.5, z: -25.5 },
+            { id: 'r-bunker-r', team: 'red', kind: 'bunker', x: 13.5, z: -25.5 },
+            { id: 'r-core', team: 'red', kind: 'core', x: 0, z: -39.5 },
+          ];
 
     for (const def of structDefs) {
       const rig =
@@ -647,6 +687,9 @@ export class FragEngine {
     }
     // Balanced varied enemy squad
     this.redSquadIds = [others[3] ?? 'drake', others[4] ?? 'bolt', others[0], validInitial];
+    this.duelRemoteMode = 'none';
+    this.duelLocalTeam = 'blue';
+    this.inputFrozen = false;
     this.initEntities();
     this.controlledIdx = 0;
     this.yawSmoothed = 0;
@@ -658,6 +701,95 @@ export class FragEngine {
     gameAudio.playMatchStart();
     this.requestPointerLockSafe();
     this.emitHud();
+  }
+
+  public startDuel1v1(
+    localHero: HeroClassId,
+    remoteHero: HeroClassId,
+    localTeam: Team = 'blue',
+    remoteMode: 'network' | 'bot' = 'bot'
+  ): void {
+    gameAudio.unlock();
+    this.mode = 'duel1v1';
+    this.duelLocalTeam = localTeam;
+    this.duelRemoteMode = remoteMode;
+    this.inputFrozen = true;
+    const validLocal = HERO_ORDER.includes(localHero) ? localHero : 'ranger';
+    const validRemote = HERO_ORDER.includes(remoteHero) ? remoteHero : 'titan';
+    this.blueSquadIds = [localTeam === 'blue' ? validLocal : validRemote];
+    this.redSquadIds = [localTeam === 'red' ? validLocal : validRemote];
+    this.initEntities();
+    const localIdx = this.heroes.findIndex((x) => x.team === localTeam);
+    this.controlledIdx = localIdx >= 0 ? localIdx : 0;
+    const lh = this.heroes[this.controlledIdx];
+    this.yawSmoothed = lh.yaw;
+    this.pitchSmoothed = -0.05;
+    this.phase = 'playing';
+    this.keys.clear();
+    this.mouseDown = false;
+    this.showBanner('1V1 DUEL', 'FIRST TO 5 KOs', '#facc15', 2.0);
+    gameAudio.playMatchStart();
+    this.emitHud();
+  }
+
+  public setInputFrozen(frozen: boolean): void {
+    this.inputFrozen = frozen;
+    if (frozen) {
+      this.keys.clear();
+      this.mouseDown = false;
+      this.mobileFire = false;
+      this.mobileJump = false;
+      this.mobileMoveX = 0;
+      this.mobileMoveY = 0;
+    } else if (this.phase === 'playing') {
+      this.requestPointerLockSafe();
+    }
+  }
+
+  public getLocalDuelState(): DuelPlayerState | null {
+    const h = this.heroes[this.controlledIdx];
+    if (!h) return null;
+    return {
+      x: h.pos.x,
+      y: h.pos.y,
+      z: h.pos.z,
+      yaw: h.yaw,
+      pitch: h.pitch,
+      hp: Math.round(h.hp),
+      maxHp: h.maxHp,
+      alive: h.alive,
+      heroId: h.heroId,
+    };
+  }
+
+  public applyRemoteDuelState(state: DuelPlayerState): void {
+    const r = this.heroes.find((_, idx) => idx !== this.controlledIdx);
+    if (!r) return;
+    r.pos.set(state.x, state.y, state.z);
+    r.yaw = state.yaw;
+    r.pitch = state.pitch;
+    r.hp = state.hp;
+    r.maxHp = state.maxHp;
+    r.alive = state.alive;
+    r.rig.root.visible = state.alive;
+    r.rig.root.position.set(state.x, state.y, state.z);
+    r.rig.root.rotation.y = state.yaw;
+  }
+
+  public applyRemoteDuelShot(shot: DuelShotEvent): void {
+    this.spawnBeam(shot.sx, shot.sy, shot.sz, shot.ex, shot.ey, shot.ez, shot.color, 1.8);
+    this.spawnBurst(shot.ex, shot.ey, shot.ez, shot.color, 4, 5);
+  }
+
+  public applyRemoteDuelDamage(amount: number, crit: boolean): void {
+    const local = this.heroes[this.controlledIdx];
+    const remote = this.heroes.find((_, idx) => idx !== this.controlledIdx) ?? null;
+    if (!local || !local.alive) return;
+    this.damageHero(local, amount, remote, crit, false);
+  }
+
+  public forceDuelEnd(result: 'victory' | 'defeat'): void {
+    this.finishMatch(result);
   }
 
   public resumeMatch(): void {
@@ -1263,8 +1395,26 @@ export class FragEngine {
 
     if (!h.alive) {
       h.rig.root.visible = false;
+      if (this.duelRemoteMode === 'network' && !isPlayer) return;
       h.respawnTimer -= dt;
       if (h.respawnTimer <= 0) this.respawnHero(h);
+      return;
+    }
+
+    // In network 1v1, remote hero position/rotation is driven by peer packets
+    if (this.duelRemoteMode === 'network' && !isPlayer) {
+      h.rig.root.visible = h.alive;
+      h.rig.selectRing.visible = false;
+      h.rig.root.position.copy(h.pos);
+      h.rig.root.rotation.y = h.yaw;
+      if (h.hitFlash > 0) {
+        h.hitFlash -= dt;
+        setHeroHitFlash(h.rig.sculpted, Math.max(0, Math.min(1, h.hitFlash * 6)));
+      } else {
+        setHeroHitFlash(h.rig.sculpted, 0);
+      }
+      h.walkCycle += dt * 4.5;
+      animateFraggoHero3D(h.rig.sculpted, h.walkCycle, 'idle', 0.4, dt);
       return;
     }
 
@@ -1306,13 +1456,16 @@ export class FragEngine {
     let wantsJump = false;
 
     if (isPlayer) {
-      let fwd = -this.mobileMoveY;
-      let strafe = this.mobileMoveX;
-      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) fwd += 1;
-      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) fwd -= 1;
-      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) strafe -= 1;
-      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) strafe += 1;
-      wantsJump = this.keys.has('Space') || this.mobileJump;
+      const frozen = this.inputFrozen;
+      let fwd = frozen ? 0 : -this.mobileMoveY;
+      let strafe = frozen ? 0 : this.mobileMoveX;
+      if (!frozen) {
+        if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) fwd += 1;
+        if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) fwd -= 1;
+        if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) strafe -= 1;
+        if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) strafe += 1;
+      }
+      wantsJump = !frozen && (this.keys.has('Space') || this.mobileJump);
 
       _vDir.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw));
       _vRight.set(Math.cos(h.yaw), 0, -Math.sin(h.yaw));
@@ -1330,8 +1483,13 @@ export class FragEngine {
       // Dynamic lean tilt
       h.rig.spritePivot.rotation.z = THREE.MathUtils.damp(h.rig.spritePivot.rotation.z, -strafe * 0.07, 10, dt);
 
-      this.targetLocked = this.checkReticleOnEnemy(h);
-      wantsFire = this.mouseDown || this.mobileFire || this.keys.has('KeyJ') || (this.autoFire && this.targetLocked);
+      this.targetLocked = !frozen && this.checkReticleOnEnemy(h);
+      wantsFire = !frozen && (this.mouseDown || this.mobileFire || this.keys.has('KeyJ') || (this.autoFire && this.targetLocked));
+    } else if (this.inputFrozen) {
+      wantsFire = false;
+      wantsJump = false;
+      h.vel.x = 0;
+      h.vel.z = 0;
     } else {
       const aiRes = this.computeAi(h, dt, moveSpeed);
       wantsFire = aiRes.wantsFire;
@@ -1429,7 +1587,7 @@ export class FragEngine {
       if (!pk.active) continue;
       if (Math.hypot(h.pos.x - pk.pos.x, h.pos.z - pk.pos.z) < 2.0 && Math.abs(h.pos.y - pk.pos.y) < 1.9) {
         if (pk.kind === 'med' && h.hp < h.maxHp) {
-          h.hp = Math.min(h.maxHp, h.hp + 65);
+          h.hp = Math.min(h.maxHp, h.hp + 160);
           pk.active = false;
           pk.respawnTimer = 10.5;
           pk.mesh.visible = false;
@@ -1601,7 +1759,7 @@ export class FragEngine {
       // Flame Dash: forward fiery burst + heal 35 HP!
       h.dashDir.set(-Math.sin(h.yaw), 0, -Math.cos(h.yaw)).normalize();
       h.dashTimer = 0.28;
-      h.hp = Math.min(h.maxHp, h.hp + 35);
+      h.hp = Math.min(h.maxHp, h.hp + 90);
       h.squash = 1.25;
       this.spawnBurst(h.pos.x, h.pos.y + 1.0, h.pos.z, 0xf97316, 18, 10);
       this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xfacc15, 3.6, 0.38);
@@ -1638,7 +1796,7 @@ export class FragEngine {
       for (const ally of this.heroes) {
         if (ally.team !== h.team || !ally.alive) continue;
         if (ally.pos.distanceTo(h.pos) < 18) {
-          ally.hp = Math.min(ally.maxHp, ally.hp + 58);
+          ally.hp = Math.min(ally.maxHp, ally.hp + 145);
           ally.overchargeTimer = Math.max(ally.overchargeTimer, 2.8);
           this.spawnRing(ally.pos.x, ally.pos.y + 0.16, ally.pos.z, 0x22d3ee, 2.9, 0.48);
         }
@@ -1684,12 +1842,12 @@ export class FragEngine {
 
     if (h.heroId === 'ranger') {
       h.overchargeTimer = 5.2;
-      h.hp = Math.min(h.maxHp, h.hp + 60);
+      h.hp = Math.min(h.maxHp, h.hp + 150);
       this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xf97316, 7.2, 0.55);
       this.spawnBurst(h.pos.x, h.pos.y + 1.2, h.pos.z, 0xfacc15, 26, 13);
     } else if (h.heroId === 'titan') {
       h.armorTimer = 5.8;
-      h.hp = Math.min(h.maxHp, h.hp + 80);
+      h.hp = Math.min(h.maxHp, h.hp + 200);
       this.spawnBurst(h.pos.x, h.pos.y + 0.5, h.pos.z, 0xef4444, 34, 16);
       this.spawnSmoke(h.pos.x, h.pos.y + 0.4, h.pos.z, 8);
       this.spawnRing(h.pos.x, h.pos.y + 0.2, h.pos.z, 0xf97316, 13.0, 0.65);
@@ -1716,7 +1874,7 @@ export class FragEngine {
       this.spawnBurst(h.pos.x, h.pos.y + 1.4, h.pos.z, 0x67e8f9, 28, 12);
       for (const ally of this.heroes) {
         if (ally.team === h.team && ally.alive) {
-          ally.hp = Math.min(ally.maxHp, ally.hp + 100);
+          ally.hp = Math.min(ally.maxHp, ally.hp + 250);
           ally.overchargeTimer = Math.max(ally.overchargeTimer, 4.5);
           this.spawnRing(ally.pos.x, ally.pos.y + 0.2, ally.pos.z, 0x22d3ee, 3.2, 0.52);
         }
@@ -2032,18 +2190,23 @@ export class FragEngine {
     this.camera.getWorldDirection(_vDir);
     const origin = this.camera.position;
     const spec = HERO_SPECS[player.heroId];
+    let wallT = spec.range;
+    for (const ob of ARENA_OBSTACLES) {
+      const t = this.rayBoxIntersect(origin, _vDir, ob);
+      if (t !== null && t >= 0 && t < wallT) wallT = t;
+    }
     for (const e of this.heroes) {
       if (e.team === player.team || !e.alive) continue;
       _vB.set(e.pos.x, e.pos.y + 1.25, e.pos.z).sub(origin);
       const t = _vB.dot(_vDir);
-      if (t < 2 || t > spec.range) continue;
+      if (t < 1.2 || t > wallT) continue;
       if (_vB.lengthSq() - t * t < 1.45 * 1.45) return true;
     }
     for (const s of this.structures) {
       if (s.team === player.team || !s.alive) continue;
       _vB.set(s.pos.x, s.pos.y + 2.1, s.pos.z).sub(origin);
       const t = _vB.dot(_vDir);
-      if (t < 2 || t > spec.range) continue;
+      if (t < 1.2 || t > wallT) continue;
       if (_vB.lengthSq() - t * t < (s.radius + 0.65) * (s.radius + 0.65)) return true;
     }
     return false;
@@ -2078,19 +2241,22 @@ export class FragEngine {
     let hitStruct: StructureEntity | null = null;
     let hitProp: PhysicsProp | null = null;
 
-    if (!pierce) {
-      for (const ob of ARENA_OBSTACLES) {
-        const t = this.rayBoxIntersect(origin, dir, ob);
-        if (t !== null && t > 0.3 && t < closestT) {
-          closestT = t;
-          hitType = 'obstacle';
-        }
+    // HARD RULE: NO bullet or piercing rail can EVER penetrate any solid wall or house!
+    let wallT = range;
+    for (const ob of ARENA_OBSTACLES) {
+      const t = this.rayBoxIntersect(origin, dir, ob);
+      if (t !== null && t >= 0 && t < wallT) {
+        wallT = t;
       }
+    }
+    if (wallT < closestT) {
+      closestT = wallT;
+      hitType = 'obstacle';
     }
 
     for (const p of this.props) {
       const t = this.raySphereIntersect(origin, dir, p.pos.x, p.pos.y, p.pos.z, p.radius + 0.15);
-      if (t !== null && t > 0.3 && t < closestT) {
+      if (t !== null && t >= 0.05 && t < closestT) {
         closestT = t;
         hitType = 'prop';
         hitProp = p;
@@ -2102,10 +2268,12 @@ export class FragEngine {
     for (const e of this.heroes) {
       if (e.team === h.team || !e.alive) continue;
       const t = this.raySphereIntersect(origin, dir, e.pos.x, e.pos.y + 1.25, e.pos.z, 1.15);
-      if (t !== null && t > 0.3 && (pierce || t < closestT)) {
+      if (t !== null && t >= 0.05 && t < (pierce ? wallT : closestT)) {
         if (pierce && isMatch) {
           this.damageHero(e, damage, h, true, isPlayer);
-          // Knockback impulse!
+          if (this.mode === 'duel1v1' && this.duelRemoteMode === 'network' && isPlayer) {
+            this.cb.onDuelHitRemote?.(damage, true);
+          }
           e.vel.addScaledVector(dir, 9);
         } else {
           closestT = t;
@@ -2120,7 +2288,7 @@ export class FragEngine {
     for (const s of this.structures) {
       if (s.team === h.team || !s.alive) continue;
       const t = this.raySphereIntersect(origin, dir, s.pos.x, s.pos.y + s.height * 0.45, s.pos.z, s.radius + 0.4);
-      if (t !== null && t > 0.3 && (pierce || t < closestT)) {
+      if (t !== null && t >= 0.05 && t < (pierce ? wallT : closestT)) {
         if (pierce && isMatch) {
           this.damageStructure(s, damage, h, isPlayer);
         } else {
@@ -2133,20 +2301,61 @@ export class FragEngine {
       }
     }
 
-    const endX = origin.x + dir.x * closestT;
-    const endY = origin.y + dir.y * closestT;
-    const endZ = origin.z + dir.z * closestT;
+    // Clamp muzzle-to-target segment against walls/houses so 3P peeking can never shoot through solid cover
+    let endX = origin.x + dir.x * closestT;
+    let endY = origin.y + dir.y * closestT;
+    let endZ = origin.z + dir.z * closestT;
+    if (isPlayer) {
+      const segDx = endX - muzzleWorld.x;
+      const segDy = endY - muzzleWorld.y;
+      const segDz = endZ - muzzleWorld.z;
+      const segLen = Math.hypot(segDx, segDy, segDz);
+      if (segLen > 0.05) {
+        _vC.set(segDx / segLen, segDy / segLen, segDz / segLen);
+        let muzzleWallT = segLen;
+        for (const ob of ARENA_OBSTACLES) {
+          const wt = this.rayBoxIntersect(muzzleWorld, _vC, ob);
+          if (wt !== null && wt >= 0 && wt < muzzleWallT - 0.05) {
+            muzzleWallT = wt;
+          }
+        }
+        if (muzzleWallT < segLen - 0.05) {
+          endX = muzzleWorld.x + _vC.x * muzzleWallT;
+          endY = muzzleWorld.y + _vC.y * muzzleWallT;
+          endZ = muzzleWorld.z + _vC.z * muzzleWallT;
+          hitType = 'obstacle';
+          hitHero = null;
+          hitStruct = null;
+          hitProp = null;
+        }
+      }
+    }
 
     if (h.heroId !== 'ranger' || Math.random() < 0.5) {
       this.spawnBurst(muzzleWorld.x, muzzleWorld.y, muzzleWorld.z, beamColor, 3, 4.0);
     }
     this.spawnBeam(muzzleWorld.x, muzzleWorld.y, muzzleWorld.z, endX, endY, endZ, beamColor, pierce ? 3.2 : 1.55);
 
+    if (this.mode === 'duel1v1' && this.duelRemoteMode === 'network' && isPlayer) {
+      this.cb.onDuelLocalShot?.({
+        sx: muzzleWorld.x,
+        sy: muzzleWorld.y,
+        sz: muzzleWorld.z,
+        ex: endX,
+        ey: endY,
+        ez: endZ,
+        color: beamColor,
+      });
+    }
+
     if (hitType === 'hero' && hitHero) {
       const crit = endY > hitHero.pos.y + 1.8;
       if (isMatch) {
         const dealt = crit ? Math.round(damage * 1.45) : damage;
         this.damageHero(hitHero, dealt, h, crit, isPlayer);
+        if (this.mode === 'duel1v1' && this.duelRemoteMode === 'network' && isPlayer) {
+          this.cb.onDuelHitRemote?.(dealt, crit);
+        }
         hitHero.vel.addScaledVector(dir, h.heroId === 'vex' ? 7 : 2.5);
       }
       this.spawnBurst(endX, endY, endZ, beamColor, 6, 7);
@@ -2159,7 +2368,7 @@ export class FragEngine {
       hitProp.angVel.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
       this.spawnBurst(endX, endY, endZ, 0xfacc15, 5, 6);
     } else if (hitType === 'obstacle') {
-      this.spawnBurst(endX, endY, endZ, 0xfef3c7, 4, 5);
+      this.spawnBurst(endX, endY, endZ, 0xfef3c7, 5, 5);
     }
   }
 
@@ -2304,6 +2513,17 @@ export class FragEngine {
         kind: 'elim',
         timestamp: this.elapsed,
       });
+
+      if (this.mode === 'duel1v1') {
+        if (targetIsPlayer) this.cb.onDuelLocalDied?.();
+        const myKills = this.duelLocalTeam === 'blue' ? this.blueKills : this.redKills;
+        const oppKills = this.duelLocalTeam === 'blue' ? this.redKills : this.blueKills;
+        if (myKills >= this.duelTargetKills) {
+          this.finishMatch('victory');
+        } else if (oppKills >= this.duelTargetKills) {
+          this.finishMatch('defeat');
+        }
+      }
     }
   }
 
@@ -2426,6 +2646,9 @@ export class FragEngine {
   private updateProjectiles(dt: number, isMatch: boolean): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      const prevX = p.pos.x;
+      const prevY = p.pos.y;
+      const prevZ = p.pos.z;
       p.life -= dt;
       p.vel.y -= 20 * dt; // true gravity arc!
       p.pos.addScaledVector(p.vel, dt);
@@ -2433,9 +2656,30 @@ export class FragEngine {
 
       let explode = p.life <= 0;
 
-      // Floor bounce physics for Slimer's globs!
+      // Swept segment-vs-AABB collision so NO fast projectile can ever tunnel through a wall or house!
+      if (!explode) {
+        const dx = p.pos.x - prevX;
+        const dy = p.pos.y - prevY;
+        const dz = p.pos.z - prevZ;
+        const segLen = Math.hypot(dx, dy, dz);
+        if (segLen > 1e-4) {
+          _vB.set(prevX, prevY, prevZ);
+          _vC.set(dx / segLen, dy / segLen, dz / segLen);
+          for (const ob of ARENA_OBSTACLES) {
+            const ht = this.rayBoxIntersect(_vB, _vC, ob);
+            if (ht !== null && ht >= 0 && ht <= segLen) {
+              p.pos.set(prevX + _vC.x * ht, prevY + _vC.y * ht, prevZ + _vC.z * ht);
+              p.mesh.position.copy(p.pos);
+              explode = true;
+              break;
+            }
+          }
+        }
+      }
+
+      // Floor bounce physics for globs!
       const floorY = this.groundHeightAt(p.pos.x, p.pos.z, p.pos.y + 0.5) + 0.4;
-      if (p.pos.y <= floorY) {
+      if (!explode && p.pos.y <= floorY) {
         p.pos.y = floorY;
         if (p.bouncesLeft > 0) {
           p.bouncesLeft -= 1;
@@ -2445,19 +2689,6 @@ export class FragEngine {
           gameAudio.playBounce();
         } else {
           explode = true;
-        }
-      }
-
-      if (!explode) {
-        for (const ob of ARENA_OBSTACLES) {
-          if (
-            p.pos.x >= ob.minX && p.pos.x <= ob.maxX &&
-            p.pos.y >= ob.minY && p.pos.y <= ob.maxY &&
-            p.pos.z >= ob.minZ && p.pos.z <= ob.maxZ
-          ) {
-            explode = true;
-            break;
-          }
         }
       }
 
@@ -2753,7 +2984,27 @@ export class FragEngine {
       _camPos.x = THREE.MathUtils.clamp(_camPos.x, -ARENA_HALF_W + 0.8, ARENA_HALF_W - 0.8);
       _camPos.z = THREE.MathUtils.clamp(_camPos.z, -ARENA_HALF_L + 0.8, ARENA_HALF_L - 0.8);
 
-      this.camera.position.lerp(_camPos, Math.min(1, dt * 16));
+      // Pull third-person camera cleanly in front of any wall or house so players never peek through walls
+      _vA.set(h.pos.x, h.pos.y + 1.85, h.pos.z);
+      const cdx = _camPos.x - _vA.x;
+      const cdy = _camPos.y - _vA.y;
+      const cdz = _camPos.z - _vA.z;
+      const cDist = Math.hypot(cdx, cdy, cdz);
+      if (cDist > 0.25) {
+        _vC.set(cdx / cDist, cdy / cDist, cdz / cDist);
+        let safeT = cDist;
+        for (const ob of ARENA_OBSTACLES) {
+          const wt = this.rayBoxIntersect(_vA, _vC, ob);
+          if (wt !== null && wt >= 0 && wt < safeT) {
+            safeT = Math.max(0.35, wt - 0.35);
+          }
+        }
+        if (safeT < cDist) {
+          _camPos.set(_vA.x + _vC.x * safeT, _vA.y + _vC.y * safeT, _vA.z + _vC.z * safeT);
+        }
+      }
+
+      this.camera.position.lerp(_camPos, Math.min(1, dt * 18));
       this.camera.lookAt(_camTarget);
     }
 
@@ -2819,12 +3070,12 @@ export class FragEngine {
     _vB.set(from.x, from.y + 1.4, from.z);
     _vC.set(to.x - from.x, to.y - from.y, to.z - from.z);
     const dist = _vC.length();
-    if (dist < 0.5) return true;
+    if (dist < 0.25) return true;
     _vC.divideScalar(dist);
     for (const ob of ARENA_OBSTACLES) {
-      if (ob.maxY < 1.8) continue;
+      if (ob.maxY < 1.6) continue;
       const t = this.rayBoxIntersect(_vB, _vC, ob);
-      if (t !== null && t > 0.4 && t < dist - 0.5) return false;
+      if (t !== null && t >= 0 && t < dist - 0.2) return false;
     }
     return true;
   }
@@ -2851,7 +3102,8 @@ export class FragEngine {
       tmax = Math.min(tmax, Math.max(tz1, tz2));
     } else if (origin.z < box.minZ || origin.z > box.maxZ) return null;
     if (tmax < Math.max(0, tmin)) return null;
-    return tmin >= 0 ? tmin : tmax;
+    // Return 0 when starting inside a solid wall/house so bullets are immediately blocked (never skip to exit face tmax)
+    return tmin >= 0 ? tmin : 0;
   }
 
   private raySphereIntersect(origin: THREE.Vector3, dir: THREE.Vector3, cx: number, cy: number, cz: number, r: number): number | null {

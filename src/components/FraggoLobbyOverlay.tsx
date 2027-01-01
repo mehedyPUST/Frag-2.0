@@ -65,6 +65,23 @@ import {
 } from '../game/lobbyState';
 import { AbilityIconGlyph } from './FragCard';
 import { HeroEmblem } from './HeroEmblem';
+import {
+  ArenaChestPurple,
+  ClubCrestIcon,
+  DeckCardsIcon,
+  FriendsBubbleIcon,
+  FriendsLaurelIcon,
+  GameMode1v1Icon,
+  GoldCoinIcon,
+  LockedChestSilhouette,
+  LotteryWheelIcon,
+  MedalRibbonIcon,
+  PiggyBankIcon,
+  PodiumIcon,
+  PurpleGemIcon,
+  ShopChestIcon,
+  TargetBadgeIcon,
+} from './FragLobbyIcons';
 import type { LobbyCameraPreset, LobbyPoseMode } from './FraggoLobby3D';
 import { toggleFullscreenLandscape, useMobileEnv } from '../hooks/useMobileEnv';
 
@@ -146,6 +163,7 @@ interface FraggoLobbyOverlayProps {
   onUnlockHero: (id: FraggoHeroId) => void;
   onUpgradeHero: (id: FraggoHeroId) => void;
   onStartBattle: (mode?: MatchMode) => void;
+  onOpenDuelModal: () => void;
   onClaimDaily: () => void;
   onClaimFreeChest: () => void;
   onClaimMission: (m: LobbyMissionDef) => void;
@@ -163,6 +181,8 @@ interface FraggoLobbyOverlayProps {
   onClaimSeasonTier: (t: SeasonPassTier) => void;
   onClaimClubChest: () => void;
   onUpdatePlayerName: (name: string) => void;
+  onLotteryReward?: (coins: number, gems: number, label: string) => void;
+  onClaimPiggyGems?: (gems: number) => void;
   chestReveal: ChestRewardRoll | null;
   onCloseChestReveal: () => void;
   toast: { id: number; text: string } | null;
@@ -222,6 +242,7 @@ export function FraggoLobbyOverlay(props: FraggoLobbyOverlayProps) {
     onUnlockHero,
     onUpgradeHero,
     onStartBattle,
+    onOpenDuelModal,
     onClaimDaily,
     onClaimFreeChest,
     onClaimMission,
@@ -239,6 +260,8 @@ export function FraggoLobbyOverlay(props: FraggoLobbyOverlayProps) {
     onClaimSeasonTier,
     onClaimClubChest,
     onUpdatePlayerName,
+    onLotteryReward,
+    onClaimPiggyGems,
     chestReveal,
     onCloseChestReveal,
     toast,
@@ -260,6 +283,33 @@ export function FraggoLobbyOverlay(props: FraggoLobbyOverlayProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [showGiftsModal, setShowGiftsModal] = useState(false);
   const [showTrophyModal, setShowTrophyModal] = useState(false);
+  const [showLotteryModal, setShowLotteryModal] = useState(false);
+  const [showFriendsModal, setShowFriendsModal] = useState(false);
+  const [showPiggyModal, setShowPiggyModal] = useState(false);
+  const [lotteryAngle, setLotteryAngle] = useState(0);
+  const [lotterySpinning, setLotterySpinning] = useState(false);
+  const [lotteryResult, setLotteryResult] = useState<string | null>(null);
+  const [lotteryFreeUsedDate, setLotteryFreeUsedDate] = useState<string>(() => {
+    try {
+      return localStorage.getItem('fraggo_lottery_free_date') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [piggyClaimedCount, setPiggyClaimedCount] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('fraggo_piggy_claimed') || '0');
+    } catch {
+      return 0;
+    }
+  });
+  const [friendInput, setFriendInput] = useState('');
+  const [friendsList, setFriendsList] = useState(() => [
+    { name: 'NovaStrike', heroId: 'vex' as FraggoHeroId, trophies: 780, online: true },
+    { name: 'IronFist', heroId: 'titan' as FraggoHeroId, trophies: 620, online: true },
+    { name: 'VoltRunner', heroId: 'bolt' as FraggoHeroId, trophies: 495, online: false },
+    { name: 'ShadeCraft', heroId: 'drake' as FraggoHeroId, trophies: 410, online: true },
+  ]);
   const [missionSubTab, setMissionSubTab] = useState<'daily' | 'pass'>('daily');
   const [selectedDeckSlot, setSelectedDeckSlot] = useState<number>(0);
   const [editingName, setEditingName] = useState(false);
@@ -285,9 +335,49 @@ export function FraggoLobbyOverlay(props: FraggoLobbyOverlayProps) {
   const todayKey = new Date().toISOString().slice(0, 10);
   const dailyAvailable = profile.dailyClaimedDate !== todayKey;
   const freeChestAvailable = lobby.freeChestClaimedDate !== todayKey;
+  const freeLotteryAvailable = lotteryFreeUsedDate !== todayKey;
+  const piggyBonusGems = Math.max(0, Math.min(120, 20 + profile.matches * 15 + profile.wins * 20) - piggyClaimedCount);
 
   const playerLevel = 1 + Math.floor(profile.trophies / 55) + Math.floor(profile.wins / 2);
   const xpValue = (profile.totalElims * 180 + profile.trophies * 15 + profile.matches * 90) % 1000;
+
+  const LOTTERY_SLICES = [
+    { label: '120 Coins', coins: 120, gems: 0, color: '#ef4444' },
+    { label: '15 Gems', coins: 0, gems: 15, color: '#facc15' },
+    { label: '250 Coins', coins: 250, gems: 0, color: '#22c55e' },
+    { label: '8 Gems', coins: 0, gems: 8, color: '#06b6d4' },
+    { label: '500 Coins', coins: 500, gems: 0, color: '#3b82f6' },
+    { label: '30 Gems', coins: 0, gems: 30, color: '#a855f7' },
+  ];
+
+  const handleSpinLottery = (isFree: boolean) => {
+    if (lotterySpinning) return;
+    if (!isFree && profile.gems < 25) {
+      setLotteryResult('Need 25 Gems to spin again.');
+      return;
+    }
+    setLotterySpinning(true);
+    setLotteryResult(null);
+    onPlayUiSound();
+    const winIdx = Math.floor(Math.random() * LOTTERY_SLICES.length);
+    const sliceAngle = 360 / LOTTERY_SLICES.length;
+    const extraTurns = 1440 + (360 - (winIdx * sliceAngle + sliceAngle / 2));
+    setLotteryAngle((prev) => prev + extraTurns);
+    window.setTimeout(() => {
+      const prize = LOTTERY_SLICES[winIdx];
+      setLotterySpinning(false);
+      if (isFree) {
+        setLotteryFreeUsedDate(todayKey);
+        try {
+          localStorage.setItem('fraggo_lottery_free_date', todayKey);
+        } catch {
+          // ignore
+        }
+      }
+      setLotteryResult(`Won ${prize.label}!`);
+      onLotteryReward?.(prize.coins, prize.gems - (isFree ? 0 : 25), prize.label);
+    }, 2200);
+  };
   const arena = getArenaForTrophies(profile.trophies);
   const rankTier =
     profile.trophies >= 500
@@ -408,416 +498,551 @@ export function FraggoLobbyOverlay(props: FraggoLobbyOverlayProps) {
       {toast && (
         <div
           key={toast.id}
-          className="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-[70] px-5 py-2 rounded-xl bg-slate-950 border-[3px] border-amber-400 text-amber-300 font-display text-lg font-extrabold italic uppercase shadow-[0_5px_0_#020617] whitespace-nowrap"
+          className="pointer-events-none fixed top-20 short:top-12 left-1/2 -translate-x-1/2 z-[70] px-5 short:px-3.5 py-2 short:py-1 rounded-xl bg-slate-950 border-[3px] border-amber-400 text-amber-300 font-display text-lg short:text-sm font-extrabold italic uppercase shadow-[0_5px_0_#020617] whitespace-nowrap"
         >
           {toast.text}
         </div>
       )}
 
-      {/* ---------- TOP BAR (Profile + Trophy Road · Currencies + Gifts + Alerts + Settings) ---------- */}
-      <header className="pointer-events-auto relative z-30 flex items-center justify-between gap-1.5 sm:gap-2 safe-px safe-pt pt-2.5 short:pt-1">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          {/* Player Profile Pill */}
+      {/* ---------- TOP NAVIGATION BAR (EXACT FRAG REFERENCE LAYOUT) ---------- */}
+      <header className="pointer-events-auto relative z-30 flex items-center justify-between gap-1.5 sm:gap-2.5 safe-px safe-pt pt-2 short:pt-1">
+        {/* TOP-LEFT: Avatar + Name + Level/XP + Speech-Bubble Friends Button */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
           <button
             type="button"
             onClick={() => {
               setNavTab('profile');
               onPlayUiSound();
             }}
-            className="flex items-center gap-2 pr-2.5 py-1 pl-1 rounded-2xl bg-slate-950/92 hover:bg-slate-900 border-[2.5px] border-slate-950 shadow-[0_4px_0_#020617] cursor-pointer text-left shrink-0"
+            className="flex items-center gap-1.5 sm:gap-2 cursor-pointer text-left shrink-0 group"
+            title="Open Player Profile"
           >
-            <HeroEmblem hero={activeHero} size="sm" />
-            <div className="leading-tight">
-              <div className="flex items-center gap-1.5">
-                <span className="font-display text-xs md:text-sm font-extrabold uppercase tracking-wide whitespace-nowrap">
-                  {lobby.playerName}
-                </span>
-                <span className="px-1.5 rounded bg-sky-500 text-slate-950 font-display text-[9px] font-extrabold whitespace-nowrap">
-                  LV {playerLevel}
-                </span>
+            <div className="relative w-11 h-11 short:w-9 short:h-9 rounded-lg bg-emerald-600 border-[3px] border-[#091224] shadow-[0_3px_0_#071022] overflow-hidden shrink-0">
+              <img
+                src={activeHero.portraitUrl}
+                alt={activeHero.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-top"
+              />
+            </div>
+            <div className="leading-none">
+              <div className="font-display text-sm sm:text-base short:text-xs font-extrabold tracking-wide text-white frag-text-stroke-sm whitespace-nowrap max-w-[115px] sm:max-w-[150px] truncate">
+                {lobby.playerName}
               </div>
-              <div className="mt-1 flex items-center gap-1.5">
-                <div className="w-16 md:w-20 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div className="mt-1 flex items-center gap-1">
+                <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] short:min-w-[17px] short:h-[17px] px-1 rounded-md bg-gradient-to-b from-sky-300 to-blue-600 border-2 border-[#091224] font-display text-[11px] short:text-[9px] font-black text-white shadow-[0_2px_0_#071022]">
+                  {playerLevel}
+                </span>
+                <div className="relative w-16 sm:w-20 short:w-14 h-4 short:h-3.5 rounded-md bg-[#091224] border-2 border-[#091224] overflow-hidden shadow-[inset_0_2px_3px_rgba(0,0,0,0.6)]">
                   <div
-                    className="h-full bg-gradient-to-r from-sky-400 to-amber-300"
-                    style={{ width: `${Math.max(12, Math.round((xpValue / 1000) * 100))}%` }}
+                    className="h-full bg-gradient-to-r from-sky-400 to-blue-500"
+                    style={{ width: `${Math.max(18, Math.round((xpValue / 1000) * 100))}%` }}
                   />
+                  <span className="absolute inset-0 flex items-center justify-center font-display text-[10px] short:text-[8px] font-extrabold text-white tabular-nums frag-text-stroke-sm">
+                    {Math.floor(xpValue / 20)}/50
+                  </span>
                 </div>
-                <span className="hidden sm:inline text-[9px] font-bold text-sky-300 tabular-nums">{xpValue}/1K</span>
               </div>
             </div>
           </button>
 
-          {/* Trophy Road Widget */}
+          {/* Speech-Bubble Friends / Social Icon */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowFriendsModal(true);
+              onPlayUiSound();
+            }}
+            className="relative w-10 h-10 short:w-8 short:h-8 rounded-xl bg-gradient-to-b from-white to-slate-200 hover:brightness-105 frag-btn-outline flex items-center justify-center cursor-pointer shrink-0"
+            aria-label="Friends"
+            title="Friends & Social"
+          >
+            <FriendsBubbleIcon className="w-7 h-7 short:w-5 short:h-5" />
+          </button>
+        </div>
+
+        {/* TOP-CENTER: ARENA Hexagon + REWARDS Bar + 1-2-3 Podium + Event Target */}
+        <div className="hidden md:flex items-center gap-0 shrink-0 relative">
+          {/* Arena 1 Hexagon */}
           <button
             type="button"
             onClick={() => {
               setShowTrophyModal(true);
               onPlayUiSound();
             }}
-            className="relative flex items-center gap-2 px-2.5 py-1.5 rounded-2xl bg-slate-950/92 hover:bg-slate-900 border-[2.5px] border-amber-400/70 shadow-[0_4px_0_#020617] cursor-pointer shrink-0"
+            className="relative z-10 w-14 h-12 short:w-11 short:h-10 flex flex-col items-center justify-center bg-gradient-to-b from-[#1e3a8a] to-[#0a193f] border-[3px] border-[#091224] rounded-xl shadow-[0_4px_0_#071022] cursor-pointer hover:brightness-110 -mr-2"
+            title="Trophy Road & Arena Tier"
           >
-            <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
-            <div className="text-left leading-none">
-              <div className="flex items-center gap-1.5">
-                <span className="font-display text-sm font-extrabold text-amber-300 tabular-nums">
-                  {profile.trophies}
-                </span>
-                <span className="hidden md:inline text-[9px] font-bold uppercase text-sky-300 whitespace-nowrap">
-                  {arena.name}
-                </span>
-              </div>
-              <div className="hidden sm:block w-16 md:w-20 h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1">
-                <div
-                  className="h-full bg-gradient-to-r from-amber-400 to-orange-500"
-                  style={{ width: `${Math.min(100, Math.round((profile.trophies / arena.nextAt) * 100))}%` }}
-                />
-              </div>
+            <span className="font-display text-[9px] short:text-[8px] font-extrabold uppercase text-sky-200 leading-none tracking-wider">
+              ARENA
+            </span>
+            <span className="font-display text-2xl short:text-lg font-black text-white leading-none tabular-nums">
+              {arena.tierNum}
+            </span>
+          </button>
+
+          {/* Connected REWARDS Progress Bar */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowTrophyModal(true);
+              onPlayUiSound();
+            }}
+            className="relative flex flex-col justify-center w-44 lg:w-52 h-10 short:h-8 pl-4 pr-2 bg-[#0b2352] border-[3px] border-[#091224] shadow-[0_4px_0_#071022] cursor-pointer overflow-hidden hover:brightness-110"
+            title="Open Rewards Track"
+          >
+            <div className="flex items-center justify-center leading-none">
+              <span className="font-display text-xl short:text-base font-black italic uppercase tracking-wide text-[#fde047] frag-text-stroke-sm">
+                REWARDS
+              </span>
+            </div>
+            <div className="mt-0.5 flex gap-0.5 h-2 short:h-1.5 w-full">
+              {[0, 1, 2, 3, 4].map((seg) => {
+                const pct = Math.min(100, (profile.trophies / arena.nextAt) * 100);
+                const filled = pct >= (seg + 1) * 18;
+                return (
+                  <div
+                    key={seg}
+                    className={`flex-1 rounded-[2px] border border-[#091224] ${
+                      filled ? 'bg-gradient-to-b from-sky-300 to-blue-500' : 'bg-[#071636]'
+                    }`}
+                  />
+                );
+              })}
             </div>
             {readyTrophyCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 border-2 border-slate-950 font-display text-[10px] font-extrabold text-white flex items-center justify-center">
+              <span className="absolute top-0.5 right-1 min-w-[16px] h-[16px] px-0.5 rounded-full bg-rose-500 border border-[#091224] font-display text-[9px] font-black text-white flex items-center justify-center">
                 {readyTrophyCount}
               </span>
             )}
           </button>
-        </div>
 
-        {/* Right Currencies, Gifts Token & Quick Icons */}
-        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Hanging Card Quick Reward Icon under Rewards bar */}
           <button
             type="button"
             onClick={() => {
-              setNavTab('shop');
+              setShowTrophyModal(true);
               onPlayUiSound();
             }}
-            className="flex items-center gap-1 px-2 md:px-2.5 py-1.5 rounded-xl bg-slate-950/92 hover:bg-slate-900 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] cursor-pointer whitespace-nowrap"
+            className="hidden lg:flex items-center justify-center absolute -bottom-5 left-1/2 -translate-x-1/2 w-7 h-7 rounded-md bg-white border-2 border-[#091224] shadow-[0_3px_0_#071022] cursor-pointer hover:scale-105 transition-transform"
+            title="Claim Arena Card Rewards"
           >
-            <Coins className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className="font-display text-xs md:text-sm font-extrabold tabular-nums text-amber-300">
-              {profile.coins}
-            </span>
+            <Layers className="w-4 h-4 text-sky-700" />
           </button>
+
+          {/* 1-2-3 Leaderboard Podium Button */}
           <button
             type="button"
             onClick={() => {
-              setNavTab('shop');
+              setNavTab('club');
               onPlayUiSound();
             }}
-            className="flex items-center gap-1 px-2 md:px-2.5 py-1.5 rounded-xl bg-slate-950/92 hover:bg-slate-900 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] cursor-pointer whitespace-nowrap"
+            className="relative z-10 -ml-1 w-12 h-11 short:w-10 short:h-9 rounded-xl bg-gradient-to-b from-sky-300 to-blue-600 hover:brightness-110 frag-btn-outline flex items-center justify-center cursor-pointer"
+            title="Leaderboard & Club"
           >
-            <Gem className="w-4 h-4 text-fuchsia-400 shrink-0" />
-            <span className="font-display text-xs md:text-sm font-extrabold tabular-nums text-fuchsia-200">
-              {profile.gems}
-            </span>
+            <PodiumIcon className="w-8 h-7 short:w-7 short:h-6" />
           </button>
+
+          {/* Circular Event Target Countdown Badge */}
           <button
             type="button"
             onClick={() => {
               setShowGiftsModal(true);
               onPlayUiSound();
             }}
-            className="relative hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gradient-to-b from-rose-600 to-rose-800 hover:brightness-110 border-[2.5px] border-amber-300 shadow-[0_3px_0_#020617] cursor-pointer whitespace-nowrap"
+            className="relative ml-2 flex flex-col items-center justify-center cursor-pointer hover:scale-105 transition-transform"
             title="Gifts Hunt Event"
           >
-            <Gift className="w-4 h-4 text-amber-200 shrink-0" />
-            <span className="font-display text-xs md:text-sm font-extrabold tabular-nums text-white">
-              {lobby.gifts}
+            <div className="w-10 h-10 short:w-8 short:h-8 rounded-full bg-gradient-to-b from-sky-400 to-blue-700 border-[3px] border-[#091224] shadow-[0_3px_0_#071022] flex items-center justify-center">
+              <TargetBadgeIcon className="w-7 h-7 short:w-5 short:h-5" />
+            </div>
+            <span className="-mt-1.5 px-1.5 py-0.5 rounded bg-[#091224] font-display text-[9px] font-extrabold text-white whitespace-nowrap leading-none">
+              3d 5h left
             </span>
-            {readyGiftsCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-0.5 rounded-full bg-emerald-400 text-slate-950 border border-slate-950 font-display text-[9px] font-extrabold flex items-center justify-center">
-                {readyGiftsCount}
-              </span>
-            )}
           </button>
+        </div>
+
+        {/* TOP-RIGHT: Green + · Gold Coins · Purple Gems · White Settings Gear */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setShowNotifications(!showNotifications)}
-            className="relative w-9 h-9 short:w-8 short:h-8 rounded-xl bg-slate-950/92 hover:bg-slate-800 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] flex items-center justify-center cursor-pointer"
-            aria-label="Alerts"
+            onClick={() => {
+              setNavTab('shop');
+              onPlayUiSound();
+            }}
+            className="w-7 h-7 short:w-6 short:h-6 rounded-md bg-gradient-to-b from-lime-300 to-green-600 hover:brightness-110 border-2 border-[#091224] shadow-[0_2px_0_#071022] flex items-center justify-center font-display text-lg font-black text-[#091224] leading-none cursor-pointer shrink-0"
+            title="Open Shop"
           >
-            <Bell className="w-4 h-4 text-sky-300" />
-            {(dailyAvailable || freeChestAvailable || readyMissionsCount > 0 || readyGiftsCount > 0 || readyTrophyCount > 0) && (
-              <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-rose-500 border-2 border-slate-950" />
-            )}
+            +
           </button>
+
           <button
             type="button"
-            onClick={onToggleMute}
-            className="hidden sm:flex w-9 h-9 short:w-8 short:h-8 rounded-xl bg-slate-950/92 hover:bg-slate-800 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] items-center justify-center cursor-pointer"
-            aria-label="Toggle Mute"
+            onClick={() => {
+              setNavTab('shop');
+              onPlayUiSound();
+            }}
+            className="relative flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-lg bg-[#091224]/92 border-2 border-[#091224] shadow-[0_2px_0_rgba(0,0,0,0.45)] cursor-pointer hover:brightness-110"
+            title="Coins"
           >
-            {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-300" />}
+            <span className="font-display text-sm sm:text-base short:text-xs font-black tabular-nums text-[#fde047] leading-none">
+              {profile.coins}
+            </span>
+            <GoldCoinIcon className="w-5 h-5 short:w-4 short:h-4 shrink-0" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setNavTab('shop');
+              onPlayUiSound();
+            }}
+            className="relative flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-lg bg-[#091224]/92 border-2 border-[#091224] shadow-[0_2px_0_rgba(0,0,0,0.45)] cursor-pointer hover:brightness-110"
+            title="Gems"
+          >
+            <span className="font-display text-sm sm:text-base short:text-xs font-black tabular-nums text-[#f5d0fe] leading-none">
+              {profile.gems}
+            </span>
+            <PurpleGemIcon className="w-5 h-5 short:w-4 short:h-4 shrink-0" />
+          </button>
+
           <button
             type="button"
             onClick={() => void toggleFullscreenLandscape()}
-            className="w-9 h-9 short:w-8 short:h-8 rounded-xl bg-slate-950/92 hover:bg-slate-800 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] flex items-center justify-center cursor-pointer"
+            className="hidden sm:flex w-8 h-8 short:w-7 short:h-7 rounded-lg bg-[#091224]/80 hover:bg-[#091224] border-2 border-white/15 items-center justify-center cursor-pointer"
             aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Landscape'}
             title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Landscape'}
           >
             {isFullscreen ? (
-              <Minimize2 className="w-4 h-4 text-amber-300" />
+              <Minimize2 className="w-4 h-4 text-sky-200" />
             ) : (
-              <Maximize2 className="w-4 h-4 text-amber-300" />
+              <Maximize2 className="w-4 h-4 text-sky-200" />
             )}
           </button>
+
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            className="w-9 h-9 short:w-8 short:h-8 rounded-xl bg-slate-950/92 hover:bg-slate-800 border-[2.5px] border-slate-950 shadow-[0_3px_0_#020617] flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 short:w-8 short:h-8 flex items-center justify-center cursor-pointer hover:rotate-45 transition-transform"
             aria-label="Settings"
+            title="Settings"
           >
-            <Settings className="w-4 h-4 text-white" />
+            <Settings className="w-6 h-6 short:w-5 short:h-5 text-white drop-shadow-[0_2px_0_#091224]" />
           </button>
         </div>
       </header>
 
       {/* ---------- CENTER CONTENT PER TAB ---------- */}
       <main className="relative flex-1 min-h-0 flex items-center justify-center safe-px overflow-hidden">
-        {/* ===== HOME (FIGHT): AUTHENTIC FRAG 3D LOBBY ===== */}
+        {/* ===== HOME (FIGHT): EXACT FRAG 5-HERO BLUE ARENA LOBBY ===== */}
         {navTab === 'home' && (
-          <div className="w-full h-full flex flex-col justify-between py-2 md:py-3 short:py-1">
-            {/* Mid row: Left Chest Queue · Open 3D Center w/ Cycle Arrows · Right Gifts Hunt & Quests */}
-            <div className="flex-1 min-h-0 flex items-center justify-between gap-2">
-              {/* LEFT RAIL: Free Chest + 4-Slot Chest Queue */}
-              <div className="pointer-events-auto flex flex-col gap-2 short:gap-1 w-[92px] sm:w-[116px] short:w-[104px] shrink-0">
-                <button
-                  type="button"
-                  disabled={!freeChestAvailable}
-                  onClick={onClaimFreeChest}
-                  className={`flex items-center gap-1.5 px-2 py-1.5 short:py-1 rounded-xl border-[2.5px] shadow-[0_4px_0_#020617] short:shadow-[0_2px_0_#020617] text-left cursor-pointer disabled:cursor-default ${
-                    freeChestAvailable
-                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600 border-amber-300 text-white hover:brightness-110'
-                      : 'bg-slate-950/85 border-slate-800 text-slate-400'
-                  }`}
-                >
-                  <Gift className="w-4 h-4 short:w-3.5 short:h-3.5 shrink-0" />
-                  <div className="leading-none min-w-0">
-                    <div className="font-display text-[10px] short:text-[9px] font-extrabold uppercase truncate">
-                      {freeChestAvailable ? 'Free Chest' : 'Claimed'}
-                    </div>
-                    <div className="text-[8px] short:hidden font-bold opacity-90 truncate">
-                      {freeChestAvailable ? 'Tap to Open' : 'Daily Ready'}
-                    </div>
-                  </div>
-                </button>
-
-                <div className="rounded-2xl bg-slate-950/75 border-2 border-white/15 p-1.5 short:p-1">
-                  <div className="flex items-center justify-between px-1 mb-1 short:mb-0.5">
-                    <span className="font-display text-[9px] short:text-[8px] font-extrabold uppercase text-amber-300">
-                      Chests
+          <div className="w-full h-full flex flex-col justify-between py-2 short:py-1">
+            {/* Mid row: Left Vertical Game Nav · 100% Open 3D 5-Hero Showcase · Right Event/Piggy Icons */}
+            <div className="flex-1 min-h-0 flex items-start justify-between gap-2 pt-2 short:pt-0.5">
+              {/* LEFT NAVIGATION STACK (Exact match to reference screenshot!) */}
+              <div className="pointer-events-auto flex flex-col gap-1.5 short:gap-1 shrink-0 z-20">
+                {/* 1. Events Medal Button + Golden Banner Card */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavTab('events');
+                      onPlayUiSound();
+                    }}
+                    className="relative w-12 h-11 short:w-10 short:h-9 rounded-xl bg-gradient-to-b from-amber-300 via-yellow-400 to-orange-500 hover:brightness-110 frag-btn-outline flex items-center justify-center cursor-pointer shrink-0"
+                    title="Events"
+                  >
+                    <MedalRibbonIcon className="w-8 h-8 short:w-6 short:h-6" />
+                    <span className="absolute -top-2 -right-2 px-1 py-0.5 rounded bg-gradient-to-b from-rose-400 to-red-600 border-2 border-[#091224] font-display text-[8px] font-black uppercase text-white leading-none">
+                      NEW
                     </span>
-                    <span className="text-[8px] font-bold text-slate-300 tabular-nums">
-                      {readyChestsCount > 0 ? `${readyChestsCount} Ready` : `${lobby.chestSlots.filter(Boolean).length}/4`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowGiftsModal(true);
+                      onPlayUiSound();
+                    }}
+                    className="hidden sm:flex items-center justify-between gap-1.5 h-11 short:h-9 pl-2 pr-1 rounded-xl bg-gradient-to-r from-[#b45309] via-[#f59e0b] to-[#fde047] hover:brightness-110 frag-btn-outline cursor-pointer overflow-hidden w-[112px] short:w-[96px]"
+                    title="Featured Event"
+                  >
+                    <span className="font-display text-[11px] short:text-[10px] font-black text-white frag-text-stroke-sm leading-none whitespace-nowrap">
+                      3d 23h
                     </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 short:gap-1">
-                    {lobby.chestSlots.map((slot, i) => renderChestSlot(slot, i))}
-                  </div>
-                </div>
-              </div>
-
-              {/* CENTER: Hero Quick-Cycle Left Arrow */}
-              <button
-                type="button"
-                onClick={() => cycleHero(-1)}
-                aria-label="Previous hero"
-                className="pointer-events-auto hidden md:flex w-10 h-10 rounded-full bg-slate-950/80 hover:bg-amber-400 hover:text-slate-950 border-2 border-white/25 items-center justify-center cursor-pointer transition-colors"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-
-              {/* Open unobstructed center window for live 3D rotating hero */}
-              <div className="flex-1 h-full" />
-
-              {/* CENTER: Hero Quick-Cycle Right Arrow */}
-              <button
-                type="button"
-                onClick={() => cycleHero(1)}
-                aria-label="Next hero"
-                className="pointer-events-auto hidden md:flex w-10 h-10 rounded-full bg-slate-950/80 hover:bg-amber-400 hover:text-slate-950 border-2 border-white/25 items-center justify-center cursor-pointer transition-colors"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-
-              {/* RIGHT RAIL: GIFTS HUNT Event · Season Pass & Missions · Promo Code */}
-              <div className="pointer-events-auto flex flex-col gap-2 short:gap-1 w-[112px] sm:w-[152px] short:w-[126px] shrink-0">
-                {/* Featured Event: GIFTS HUNT (from referenced video) */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowGiftsModal(true);
-                    onPlayUiSound();
-                  }}
-                  className="relative flex flex-col p-2 short:p-1.5 rounded-2xl bg-gradient-to-br from-rose-600 via-red-700 to-amber-700 hover:brightness-110 border-[2.5px] border-amber-300 shadow-[0_5px_0_#020617] short:shadow-[0_2px_0_#020617] text-left cursor-pointer"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-display text-[11px] sm:text-xs short:text-[10px] font-extrabold italic uppercase text-amber-200 leading-none whitespace-nowrap">
-                      Gifts Hunt
-                    </span>
-                    <Gift className="w-4 h-4 short:w-3.5 short:h-3.5 text-amber-200 shrink-0" />
-                  </div>
-                  <div className="mt-1.5 short:mt-1 w-full h-2 short:h-1.5 rounded-full bg-slate-950/60 overflow-hidden border border-white/20">
-                    <div
-                      className="h-full bg-gradient-to-r from-amber-300 to-yellow-200"
-                      style={{
-                        width: `${Math.min(100, Math.round((lobby.gifts / nextGiftTier.giftsRequired) * 100))}%`,
-                      }}
+                    <img
+                      src={getHeroById('titan').portraitUrl}
+                      alt="Event Hero"
+                      referrerPolicy="no-referrer"
+                      className="w-10 h-10 short:w-8 short:h-8 rounded-lg object-cover object-top border border-[#091224]/40 shrink-0"
                     />
-                  </div>
-                  <div className="mt-1 short:mt-0.5 flex items-center justify-between text-[9px] short:text-[8px] font-bold text-white tabular-nums">
-                    <span>
-                      {lobby.gifts}/{nextGiftTier.giftsRequired}
-                    </span>
-                    <span className="text-amber-200 truncate">{readyGiftsCount > 0 ? 'CLAIM!' : '+2/KO'}</span>
-                  </div>
-                  {readyGiftsCount > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-400 text-slate-950 border-2 border-slate-950 font-display text-[10px] font-extrabold flex items-center justify-center">
-                      {readyGiftsCount}
-                    </span>
-                  )}
-                </button>
+                  </button>
+                </div>
 
-                {/* Season Pass & Daily Missions */}
+                {/* 2. SHOP Button with Green FREE Ribbon */}
                 <button
                   type="button"
                   onClick={() => {
-                    setMissionSubTab(readySeasonCount > 0 && readyMissionsCount === 0 ? 'pass' : 'daily');
-                    setShowMissions(true);
+                    setNavTab('shop');
                     onPlayUiSound();
                   }}
-                  className="relative flex flex-col p-2 short:p-1.5 rounded-2xl bg-slate-950/90 hover:bg-slate-900 border-[2.5px] border-sky-400/70 shadow-[0_4px_0_#020617] short:shadow-[0_2px_0_#020617] text-left cursor-pointer"
+                  className="relative flex items-center gap-1.5 h-10 short:h-8 pl-1 pr-3 w-[124px] short:w-[104px] rounded-xl bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#ea580c] hover:brightness-110 frag-btn-outline cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-display text-[11px] sm:text-xs short:text-[10px] font-extrabold uppercase text-sky-300 leading-none whitespace-nowrap">
-                      Pass &amp; Quests
-                    </span>
-                    <Sparkles className="w-3.5 h-3.5 short:w-3 short:h-3 text-amber-300 shrink-0" />
-                  </div>
-                  <div className="text-[9px] short:text-[8px] font-bold text-slate-300 mt-1 short:mt-0.5 tabular-nums truncate">
-                    {lobby.seasonXp} XP ·{' '}
-                    <span className="text-emerald-300">
-                      {readyMissionsCount + readySeasonCount > 0
-                        ? `${readyMissionsCount + readySeasonCount} Ready`
-                        : `${LOBBY_DAILY_MISSIONS.length - roster.claimedMissions.length} Active`}
-                    </span>
-                  </div>
-                  {readyMissionsCount + readySeasonCount > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 border-2 border-slate-950 font-display text-[10px] font-extrabold flex items-center justify-center">
-                      {readyMissionsCount + readySeasonCount}
+                  <ShopChestIcon className="w-8 h-7 short:w-6 short:h-6 shrink-0" />
+                  <span className="font-display text-lg short:text-sm font-black uppercase italic text-white frag-text-stroke-sm tracking-wide leading-none whitespace-nowrap">
+                    SHOP
+                  </span>
+                  {(freeChestAvailable || dailyAvailable) && (
+                    <span className="absolute -top-2 -right-1 px-1.5 py-0.5 rounded bg-gradient-to-b from-lime-300 to-green-600 border-2 border-[#091224] font-display text-[9px] short:text-[8px] font-black uppercase text-white leading-none shadow-[0_2px_0_#071022]">
+                      FREE
                     </span>
                   )}
                 </button>
 
-                {/* Promo Code */}
+                {/* 3. LOTTERY Button with Spin Wheel & Red 1 Badge */}
                 <button
                   type="button"
                   onClick={() => {
-                    setCodeError('');
-                    setShowGiftModal(true);
+                    setLotteryResult(null);
+                    setShowLotteryModal(true);
+                    onPlayUiSound();
                   }}
-                  className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 short:py-1 rounded-xl bg-slate-950/90 hover:bg-emerald-500 hover:text-slate-950 border-2 border-emerald-400/75 shadow-[0_3px_0_#020617] short:shadow-[0_2px_0_#020617] text-emerald-300 font-display text-[10px] short:text-[9px] font-extrabold uppercase cursor-pointer transition-colors"
+                  className="relative flex items-center gap-1.5 h-10 short:h-8 pl-1 pr-2.5 w-[124px] short:w-[104px] rounded-xl bg-gradient-to-b from-white via-amber-50 to-amber-200 hover:brightness-105 frag-btn-outline cursor-pointer"
                 >
-                  <Ticket className="w-3.5 h-3.5 short:w-3 short:h-3 shrink-0" />
-                  <span className="whitespace-nowrap">Promo Code</span>
+                  <LotteryWheelIcon className="w-8 h-8 short:w-6 short:h-6 shrink-0" />
+                  <span className="font-display text-base short:text-xs font-black uppercase italic text-white frag-text-stroke-sm tracking-wide leading-none whitespace-nowrap">
+                    LOTTERY
+                  </span>
+                  {freeLotteryAvailable && (
+                    <span className="absolute -top-2 -right-1.5 min-w-[20px] h-[20px] short:min-w-[17px] short:h-[17px] rounded-full bg-rose-500 border-2 border-[#091224] font-display text-[11px] short:text-[9px] font-black text-white flex items-center justify-center shadow-[0_2px_0_#071022]">
+                      1
+                    </span>
+                  )}
                 </button>
-              </div>
-            </div>
 
-            {/* Bottom row: Hero Identity (Left) · Mini Battle Deck + Mode + Giant FIGHT! (Right) */}
-            <div className="flex flex-col sm:flex-row short:flex-row sm:items-end short:items-end justify-between gap-2.5 short:gap-2 pt-1 short:pt-0.5">
-              {/* Left: Active Hero Badge */}
-              <div className="pointer-events-auto flex items-center gap-2.5 short:gap-2 p-2 short:p-1.5 pr-3.5 short:pr-2.5 rounded-2xl bg-slate-950/90 border-[3px] border-slate-950 shadow-[0_5px_0_#020617] short:shadow-[0_3px_0_#020617] max-w-[310px] short:max-w-[235px]">
-                <div className="short:scale-90 short:-m-1 shrink-0">
-                  <HeroEmblem hero={activeHero} size="md" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 short:gap-1 text-[9px] short:text-[8px] font-display font-extrabold uppercase whitespace-nowrap">
-                    <span style={{ color: rarityInfo.hex }}>{rarityInfo.label}</span>
-                    <span className="text-slate-500">·</span>
-                    <span style={{ color: HERO_CLASS_COLOR[activeHero.heroClass] }}>{activeHero.heroClass}</span>
-                    <span className="text-slate-500">·</span>
-                    <span className="text-amber-300">LV {activeLevel}</span>
-                  </div>
-                  <h1 className="font-display text-2xl sm:text-3xl short:text-xl font-extrabold italic uppercase leading-none mt-0.5 frag-text-stroke truncate">
-                    {activeHero.name}
-                  </h1>
-                  <div className="text-[10px] short:text-[9px] font-semibold text-sky-200 truncate">
-                    {activeHero.weaponName} · <span className="text-amber-300">{activeHero.abilityName}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right: Mini 4-Hero Battle Deck + Mode + Giant FIGHT! */}
-              <div className="pointer-events-auto flex items-end justify-end gap-2 short:gap-1.5 self-end flex-wrap sm:flex-nowrap short:flex-nowrap">
-                {/* Active Battle Deck mini strip */}
+                {/* 4. DECK Button */}
                 <button
                   type="button"
                   onClick={() => {
                     setNavTab('deck');
                     onPlayUiSound();
                   }}
-                  className="hidden lg:flex items-center gap-1 p-1.5 rounded-2xl bg-slate-950/90 hover:border-amber-300 border-[2.5px] border-slate-800 shadow-[0_4px_0_#020617] cursor-pointer"
-                  title="Edit Battle Deck"
+                  className="relative flex items-center gap-1.5 h-10 short:h-8 pl-1 pr-3 w-[124px] short:w-[104px] rounded-xl bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#1d4ed8] hover:brightness-110 frag-btn-outline cursor-pointer"
                 >
-                  {lobby.battleDeck.map((hid) => {
-                    const dh = getHeroById(hid);
-                    const isLead = hid === activeHero.id;
-                    return (
-                      <div
-                        key={hid}
-                        className={`relative w-10 h-12 rounded-lg overflow-hidden border-2 ${
-                          isLead ? 'border-amber-300' : 'border-slate-700'
-                        }`}
-                      >
-                        <img
-                          src={dh.portraitUrl}
-                          alt={dh.name}
-                          className="w-full h-full object-cover object-top"
-                        />
-                        <div className="absolute inset-x-0 bottom-0 bg-slate-950/85 text-[7px] font-display font-extrabold uppercase text-center leading-tight">
-                          {dh.name}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </button>
-
-                {/* Mode Picker */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next: MatchMode =
-                      selectedMode === 'classic'
-                        ? 'suddendeath'
-                        : selectedMode === 'suddendeath'
-                        ? 'practice'
-                        : 'classic';
-                    setSelectedMode(next);
-                    onPlayUiSound();
-                  }}
-                  className="flex flex-col items-center justify-center px-3.5 short:px-2.5 py-2 short:py-1.5 rounded-2xl bg-slate-950/92 hover:bg-slate-900 border-[3px] border-sky-400/75 shadow-[0_5px_0_#020617] short:shadow-[0_3px_0_#020617] cursor-pointer min-h-[58px] short:min-h-[44px]"
-                  title="Tap to cycle Arena Mode"
-                >
-                  <span className="text-[9px] short:text-[8px] font-bold uppercase text-sky-300 leading-none">Mode</span>
-                  <span className="font-display text-sm short:text-xs font-extrabold italic uppercase whitespace-nowrap mt-0.5">
-                    {selectedMode === 'classic'
-                      ? '4v4 Classic'
-                      : selectedMode === 'suddendeath'
-                      ? '2x Mayhem'
-                      : 'Practice'}
+                  <DeckCardsIcon className="w-8 h-7 short:w-6 short:h-5 shrink-0" />
+                  <span className="font-display text-lg short:text-sm font-black uppercase italic text-white frag-text-stroke-sm tracking-wide leading-none whitespace-nowrap">
+                    DECK
                   </span>
                 </button>
 
-                {/* Giant Golden FIGHT! Button */}
+                {/* 5. CLUB Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavTab('club');
+                    onPlayUiSound();
+                  }}
+                  className="relative flex items-center gap-1.5 h-10 short:h-8 pl-1 pr-3 w-[124px] short:w-[104px] rounded-xl bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#1d4ed8] hover:brightness-110 frag-btn-outline cursor-pointer"
+                >
+                  <ClubCrestIcon className="w-7 h-7 short:w-6 short:h-6 shrink-0" />
+                  <span className="font-display text-lg short:text-sm font-black uppercase italic text-white frag-text-stroke-sm tracking-wide leading-none whitespace-nowrap">
+                    CLUB
+                  </span>
+                  {lobby.clubChestProgress >= lobby.clubChestMax && !lobby.clubChestClaimed && (
+                    <span className="absolute -top-1.5 -right-1 w-4 h-4 rounded-full bg-rose-500 border-2 border-[#091224]" />
+                  )}
+                </button>
+
+                {/* 6. FRIENDS Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowFriendsModal(true);
+                    onPlayUiSound();
+                  }}
+                  className="relative flex items-center gap-1.5 h-10 short:h-8 pl-1 pr-2.5 w-[124px] short:w-[104px] rounded-xl bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#1d4ed8] hover:brightness-110 frag-btn-outline cursor-pointer"
+                >
+                  <FriendsLaurelIcon className="w-7 h-7 short:w-6 short:h-6 shrink-0" />
+                  <span className="font-display text-base short:text-xs font-black uppercase italic text-white frag-text-stroke-sm tracking-wide leading-none whitespace-nowrap">
+                    FRIENDS
+                  </span>
+                </button>
+              </div>
+
+              {/* Open 100% unobstructed center viewport for 3D 5-hero pedestal showcase */}
+              <div className="flex-1 h-full" />
+
+              {/* RIGHT FLOATING SIDE ICONS (Target Event + Piggy Gem Bank matching screenshot!) */}
+              <div className="pointer-events-auto flex flex-col items-center gap-3 short:gap-2 pt-8 short:pt-2 pr-1 shrink-0 z-20">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGiftsModal(true);
+                    onPlayUiSound();
+                  }}
+                  className="relative flex flex-col items-center cursor-pointer hover:scale-105 transition-transform"
+                  title="Gifts Hunt Event"
+                >
+                  <span className="font-display text-sm short:text-xs font-black italic text-white frag-text-stroke-sm leading-none -mb-1 z-10">
+                    FRAG
+                  </span>
+                  <TargetBadgeIcon className="w-11 h-11 short:w-8 short:h-8 drop-shadow-[0_3px_0_#071022]" />
+                  <span className="-mt-1.5 px-1.5 py-0.5 rounded bg-[#091224] font-display text-[9px] short:text-[8px] font-extrabold text-white whitespace-nowrap leading-none">
+                    3d 23h left
+                  </span>
+                  {readyGiftsCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full bg-emerald-400 border-2 border-[#091224] font-display text-[10px] font-black text-[#091224] flex items-center justify-center">
+                      {readyGiftsCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPiggyModal(true);
+                    onPlayUiSound();
+                  }}
+                  className="relative flex flex-col items-center cursor-pointer hover:scale-105 transition-transform"
+                  title="Piggy Gem Bank"
+                >
+                  <PiggyBankIcon className="w-12 h-11 short:w-9 short:h-9 drop-shadow-[0_4px_0_rgba(0,0,0,0.45)]" />
+                  {piggyBonusGems > 0 && (
+                    <span className="-mt-1 px-1.5 py-0.5 rounded bg-fuchsia-600 border border-[#091224] font-display text-[9px] short:text-[8px] font-black text-white leading-none tabular-nums">
+                      +{piggyBonusGems}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavTab('heroes');
+                    onPlayUiSound();
+                  }}
+                  className="hidden sm:flex flex-col items-center px-2 py-1 rounded-xl bg-[#091224]/85 hover:bg-sky-600 border-2 border-sky-300/60 shadow-[0_3px_0_#071022] cursor-pointer"
+                  title="Inspect 3D Hero Roster"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <span className="font-display text-[9px] font-black uppercase text-white leading-tight">
+                    Heroes
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* BOTTOM ROW: FRAG PASS (Left) · 4 Chest Slots (Center) · 1v1 Modes + PLAY (Right) */}
+            <div className="flex items-end justify-between gap-2 sm:gap-4 pt-1 safe-pb z-20">
+              {/* Bottom-Left: FRAG PASS Banner Card */}
+              <button
+                type="button"
+                onClick={() => {
+                  setMissionSubTab('pass');
+                  setShowMissions(true);
+                  onPlayUiSound();
+                }}
+                className="pointer-events-auto relative flex flex-col justify-between w-[142px] sm:w-[196px] short:w-[148px] h-[68px] sm:h-[78px] short:h-[54px] p-2 short:p-1.5 rounded-2xl bg-gradient-to-br from-[#e0f2fe] via-[#bae6fd] to-[#38bdf8] border-[3px] border-[#091224] shadow-[0_5px_0_#071022] cursor-pointer hover:brightness-105 shrink-0"
+                title="Open FRAG Pass & Quests"
+              >
+                <div className="flex items-start justify-between">
+                  <div className="-mt-4 -ml-1 px-2 py-0.5 rounded-md bg-gradient-to-b from-[#fef08a] to-[#f59e0b] border-[2.5px] border-[#091224] shadow-[0_2px_0_#071022] -rotate-3">
+                    <div className="font-display text-[11px] sm:text-xs short:text-[10px] font-black italic uppercase text-[#091224] leading-[0.95]">
+                      FRAG
+                    </div>
+                    <div className="font-display text-[10px] sm:text-[11px] short:text-[9px] font-black italic uppercase text-[#091224] leading-[0.95]">
+                      PASS
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-0.5">
+                    <PurpleGemIcon className="w-5 h-5 short:w-4 short:h-4" />
+                    <GoldCoinIcon className="w-5 h-5 short:w-4 short:h-4" />
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 mt-auto">
+                  <div className="relative flex-1 h-5 short:h-4 rounded-md bg-[#091224] border-2 border-[#091224] overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-sky-400 to-cyan-300"
+                      style={{ width: `${Math.min(100, Math.max(15, (lobby.seasonXp % 250) / 2.5))}%` }}
+                    />
+                    <span className="absolute left-1.5 inset-y-0 flex items-center font-display text-[11px] short:text-[9px] font-black text-white frag-text-stroke-sm">
+                      XP
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center justify-center w-6 h-6 short:w-5 short:h-5 rounded-md bg-[#091224] border-2 border-slate-500 font-display text-xs short:text-[10px] font-black text-white tabular-nums">
+                    {1 + Math.floor(lobby.seasonXp / 250)}
+                  </span>
+                </div>
+                {(readyMissionsCount + readySeasonCount) > 0 && (
+                  <span className="absolute -top-2 -right-2 min-w-[20px] h-[20px] rounded-full bg-rose-500 border-2 border-[#091224] font-display text-[10px] font-black text-white flex items-center justify-center">
+                    {readyMissionsCount + readySeasonCount}
+                  </span>
+                )}
+              </button>
+
+              {/* Bottom-Center: 4 Chest Slots (Glowing Arena 1 Chest + 3 Dark Silhouettes) */}
+              <div className="pointer-events-auto hidden sm:flex items-end justify-center gap-2.5 lg:gap-4 shrink-0 pb-0.5">
+                {lobby.chestSlots.map((slot, i) => {
+                  if (!slot) {
+                    return (
+                      <div
+                        key={`locked_slot_${i}`}
+                        className="flex flex-col items-center justify-end w-[64px] lg:w-[74px] short:w-[50px] opacity-85"
+                      >
+                        <LockedChestSilhouette className="w-12 h-11 lg:w-14 lg:h-12 short:w-10 short:h-9" />
+                      </div>
+                    );
+                  }
+                  const isReady = slot.unlockEndsAt !== null && slot.unlockEndsAt <= nowMs;
+                  const isUnlocking = slot.unlockEndsAt !== null && slot.unlockEndsAt > nowMs;
+                  const secsLeft = isUnlocking && slot.unlockEndsAt ? (slot.unlockEndsAt - nowMs) / 1000 : 0;
+                  return (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      onClick={() => {
+                        if (isReady) onOpenReadyChest(i);
+                        else if (isUnlocking) onGemOpenChest(i);
+                        else if (!anyUnlocking) onStartChestUnlock(i);
+                        else onGemOpenChest(i);
+                      }}
+                      className="flex flex-col items-center cursor-pointer hover:scale-105 active:scale-95 transition-transform w-[72px] lg:w-[82px] short:w-[56px]"
+                      title={isReady ? 'Open Chest!' : isUnlocking ? 'Tap to speed up' : 'Tap to unlock'}
+                    >
+                      <span className="font-display text-[11px] short:text-[9px] font-black text-white frag-text-stroke-sm leading-none mb-0.5 tabular-nums whitespace-nowrap">
+                        {isReady ? 'OPEN!' : isUnlocking ? formatCountdown(secsLeft) : `${Math.round(slot.unlockDurationSec / 60)}m`}
+                      </span>
+                      <ArenaChestPurple className="w-14 h-12 lg:w-16 lg:h-14 short:w-11 short:h-9 drop-shadow-[0_4px_12px_rgba(192,38,211,0.55)]" />
+                      <span className="font-display text-[11px] short:text-[9px] font-black uppercase text-white frag-text-stroke-sm leading-none mt-0.5 whitespace-nowrap">
+                        {isReady ? 'READY' : `ARENA ${arena.tierNum}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Bottom-Right: Compact 1v1 Game Modes Button + Giant Yellow PLAY Button */}
+              <div className="pointer-events-auto flex items-stretch gap-2 short:gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenDuelModal();
+                    onPlayUiSound();
+                  }}
+                  className="flex flex-col items-center justify-center w-[68px] sm:w-[76px] short:w-[58px] h-[64px] sm:h-[74px] short:h-[52px] rounded-2xl bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#1e3a8a] hover:brightness-110 frag-btn-outline cursor-pointer shrink-0"
+                  title="1v1 Custom Room & Game Modes"
+                >
+                  <GameMode1v1Icon className="w-11 h-9 short:w-8 short:h-7" />
+                  <span className="font-display text-[9px] short:text-[7px] font-black uppercase text-white frag-text-stroke-sm leading-none -mt-0.5 whitespace-nowrap">
+                    GAME MODES
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => onStartBattle()}
-                  className="flex items-center justify-center gap-2 short:gap-1.5 px-7 md:px-11 short:px-5 py-3 short:py-1.5 rounded-2xl bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#f59e0b] hover:brightness-105 border-[4px] short:border-[3px] border-slate-950 shadow-[0_6px_0_#020617] short:shadow-[0_3px_0_#020617] active:translate-y-1 transition-transform cursor-pointer"
+                  className="flex items-center justify-center px-7 sm:px-11 short:px-6 h-[64px] sm:h-[74px] short:h-[52px] rounded-2xl bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#f59e0b] hover:brightness-105 border-[4px] border-[#091224] shadow-[inset_0_4px_0_rgba(255,255,255,0.68),inset_0_-5px_0_#b45309,0_6px_0_#071022] active:translate-y-1 transition-transform cursor-pointer shrink-0"
                 >
-                  <Play className="w-6 h-6 short:w-5 short:h-5 fill-slate-950 text-slate-950 shrink-0" />
-                  <span className="font-display text-3xl md:text-4xl short:text-2xl font-extrabold italic uppercase text-slate-950 tracking-wide leading-none whitespace-nowrap">
-                    BATTLE
+                  <span className="font-display text-4xl sm:text-5xl short:text-3xl font-black uppercase text-white frag-play-stroke tracking-wider leading-none whitespace-nowrap">
+                    PLAY
                   </span>
                 </button>
               </div>
@@ -1301,6 +1526,36 @@ export function FraggoLobbyOverlay(props: FraggoLobbyOverlayProps) {
               </button>
             </div>
 
+            {/* 1v1 Custom Room Banner */}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 rounded-3xl bg-gradient-to-r from-indigo-900 via-fuchsia-800 to-rose-700 border-[3px] border-slate-950 shadow-[0_8px_0_#020617]">
+              <div className="flex items-center gap-3.5 text-center sm:text-left">
+                <div className="w-12 h-12 rounded-2xl bg-slate-950/70 border-2 border-fuchsia-300 flex items-center justify-center shrink-0">
+                  <Swords className="w-6 h-6 text-fuchsia-300" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-display font-extrabold uppercase tracking-wider text-amber-300">
+                    Online &amp; Offline Local · 3s Countdown
+                  </span>
+                  <h3 className="font-display text-3xl font-extrabold italic uppercase frag-text-stroke leading-tight">
+                    1v1 Custom Room
+                  </h3>
+                  <p className="text-xs text-white/90 mt-0.5">
+                    Host with an 8-digit Room ID &amp; 4-digit Password, or battle an offline AI rival.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenDuelModal();
+                  onPlayUiSound();
+                }}
+                className="px-6 py-2.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 border-[3px] border-slate-950 font-display text-xl font-extrabold italic uppercase shadow-[0_4px_0_#020617] cursor-pointer whitespace-nowrap"
+              >
+                Open 1v1 Room
+              </button>
+            </div>
+
             {/* Arena Modes */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {[
@@ -1667,52 +1922,54 @@ export function FraggoLobbyOverlay(props: FraggoLobbyOverlayProps) {
         )}
       </main>
 
-      {/* ---------- BOTTOM NAVIGATION (SHOP · DECK · FIGHT · HEROES · EVENTS · CLUB) ---------- */}
-      <nav className="pointer-events-auto relative z-30 flex items-stretch justify-center bg-slate-950/96 border-t-[3px] border-slate-800 safe-px safe-pb">
-        {(
-          [
-            { id: 'shop', label: 'Shop', icon: ShoppingBag, badge: dailyAvailable ? 1 : 0 },
-            { id: 'deck', label: 'Deck', icon: Layers, badge: 0 },
-            { id: 'home', label: 'Fight', icon: Swords, badge: readyChestsCount },
-            { id: 'heroes', label: 'Heroes', icon: Sparkles, badge: 0 },
-            { id: 'events', label: 'Events', icon: Gift, badge: readyGiftsCount },
-            { id: 'club', label: 'Club', icon: Users, badge: 0 },
-          ] as const
-        ).map((t) => {
-          const Icon = t.icon;
-          const active = navTab === t.id;
-          const isFight = t.id === 'home';
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => {
-                setNavTab(t.id);
-                onPlayUiSound();
-              }}
-              className={`relative flex-1 max-w-[140px] flex flex-col short:flex-row items-center justify-center gap-0.5 short:gap-1.5 py-2 short:py-1.5 px-1 transition-colors cursor-pointer border-t-[3px] ${
-                active
-                  ? 'border-amber-400 bg-gradient-to-b from-amber-400/22 to-transparent text-amber-300'
-                  : isFight
-                  ? 'border-sky-400/50 text-sky-200 hover:bg-slate-900'
-                  : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-900'
-              }`}
-            >
-              <div className="relative">
-                <Icon className={isFight ? 'w-5 h-5 short:w-4 short:h-4 text-amber-300' : 'w-5 h-5 short:w-4 short:h-4'} />
-                {t.badge > 0 && (
-                  <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-0.5 rounded-full bg-rose-500 text-white border border-slate-950 font-display text-[9px] font-extrabold flex items-center justify-center">
-                    {t.badge}
-                  </span>
-                )}
-              </div>
-              <span className="font-display text-[11px] sm:text-xs short:text-[10px] font-extrabold uppercase italic tracking-wide whitespace-nowrap">
-                {t.label}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* ---------- SUB-TAB NAVIGATION (hidden on Home for 100% pure FRAG lobby fidelity) ---------- */}
+      {navTab !== 'home' && (
+        <nav className="pointer-events-auto relative z-30 flex items-stretch justify-center bg-[#061538] border-t-[3px] border-[#091224] safe-px safe-pb">
+          {(
+            [
+              { id: 'shop', label: 'Shop', icon: ShoppingBag, badge: dailyAvailable ? 1 : 0 },
+              { id: 'deck', label: 'Deck', icon: Layers, badge: 0 },
+              { id: 'home', label: 'Lobby', icon: Swords, badge: readyChestsCount },
+              { id: 'heroes', label: 'Heroes', icon: Sparkles, badge: 0 },
+              { id: 'events', label: 'Events', icon: Gift, badge: readyGiftsCount },
+              { id: 'club', label: 'Club', icon: Users, badge: 0 },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            const active = navTab === t.id;
+            const isFight = t.id === 'home';
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setNavTab(t.id);
+                  onPlayUiSound();
+                }}
+                className={`relative flex-1 max-w-[140px] flex flex-col short:flex-row items-center justify-center gap-0.5 short:gap-1.5 py-2 short:py-1.5 px-1 transition-colors cursor-pointer border-t-[3px] ${
+                  active
+                    ? 'border-amber-400 bg-gradient-to-b from-amber-400/22 to-transparent text-amber-300'
+                    : isFight
+                    ? 'border-sky-400/50 text-sky-200 hover:bg-slate-900'
+                    : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-900'
+                }`}
+              >
+                <div className="relative">
+                  <Icon className={isFight ? 'w-5 h-5 short:w-4 short:h-4 text-amber-300' : 'w-5 h-5 short:w-4 short:h-4'} />
+                  {t.badge > 0 && (
+                    <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-0.5 rounded-full bg-rose-500 text-white border border-slate-950 font-display text-[9px] font-extrabold flex items-center justify-center">
+                      {t.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="font-display text-[11px] sm:text-xs short:text-[10px] font-extrabold uppercase italic tracking-wide whitespace-nowrap">
+                  {t.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {/* ==================== MODAL: CHEST OPENING REVEAL ==================== */}
       {chestReveal && (
@@ -2199,6 +2456,224 @@ export function FraggoLobbyOverlay(props: FraggoLobbyOverlayProps) {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+      {/* ==================== MODAL: LOTTERY SPIN WHEEL ==================== */}
+      {showLotteryModal && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(2, 10, 32, 0.88)' }}
+        >
+          <div className="relative w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl bg-gradient-to-b from-[#0f3688] to-[#06183d] border-[4px] border-[#091224] p-5 short:p-3.5 shadow-[0_12px_0_#071022] text-center">
+            <button
+              onClick={() => setShowLotteryModal(false)}
+              className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-[#091224] border-2 border-sky-400/50 flex items-center justify-center cursor-pointer"
+              aria-label="Close Lottery"
+            >
+              <X className="w-4 h-4 text-white" />
+            </button>
+            <h2 className="font-display text-3xl font-black italic uppercase text-[#fde047] frag-text-stroke-sm">
+              Lucky Lottery
+            </h2>
+            <p className="text-xs font-semibold text-sky-200 mt-1">
+              Spin once free every day for coins and gems.
+            </p>
+            <div className="relative mx-auto mt-4 w-52 h-52 short:w-40 short:h-40 flex items-center justify-center">
+              {/* Top Pointer */}
+              <div className="absolute -top-2 left-1/2 -translate-x-1/2 z-10 w-0 h-0 border-l-[10px] border-r-[10px] border-t-[18px] border-l-transparent border-r-transparent border-t-amber-300 drop-shadow-[0_2px_0_#091224]" />
+              <div
+                className="w-full h-full rounded-full border-[5px] border-[#091224] shadow-[0_6px_0_#071022]"
+                style={{
+                  background:
+                    'conic-gradient(#ef4444 0deg 60deg, #facc15 60deg 120deg, #22c55e 120deg 180deg, #06b6d4 180deg 240deg, #3b82f6 240deg 300deg, #a855f7 300deg 360deg)',
+                  transform: `rotate(${lotteryAngle}deg)`,
+                  transition: 'transform 2.2s cubic-bezier(0.16, 1, 0.3, 1)',
+                }}
+              />
+              <div className="absolute w-12 h-12 rounded-full bg-gradient-to-b from-amber-200 to-amber-500 border-[4px] border-[#091224] flex items-center justify-center font-display text-sm font-black text-[#091224]">
+                FRAG
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 mt-4 text-[10px] font-display font-bold uppercase text-white">
+              {LOTTERY_SLICES.map((s) => (
+                <div
+                  key={s.label}
+                  className="py-1 px-1.5 rounded-lg bg-[#091224]/70 border border-white/10"
+                  style={{ color: s.color }}
+                >
+                  {s.label}
+                </div>
+              ))}
+            </div>
+            {lotteryResult && (
+              <div className="mt-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400 font-display text-lg font-black text-emerald-300 uppercase">
+                {lotteryResult}
+              </div>
+            )}
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                disabled={lotterySpinning || !freeLotteryAvailable}
+                onClick={() => handleSpinLottery(true)}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-b from-lime-300 to-green-600 disabled:opacity-45 border-[3px] border-[#091224] font-display text-lg font-black uppercase text-white frag-text-stroke-sm shadow-[0_4px_0_#071022] cursor-pointer disabled:cursor-default"
+              >
+                {freeLotteryAvailable ? 'Free Spin' : 'Used Today'}
+              </button>
+              <button
+                type="button"
+                disabled={lotterySpinning}
+                onClick={() => handleSpinLottery(false)}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 disabled:opacity-45 border-[3px] border-[#091224] font-display text-lg font-black uppercase text-white frag-text-stroke-sm shadow-[0_4px_0_#071022] cursor-pointer flex items-center justify-center gap-1"
+              >
+                <span>Spin</span>
+                <span className="text-fuchsia-100">25</span>
+                <PurpleGemIcon className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: FRIENDS & SOCIAL ==================== */}
+      {showFriendsModal && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(2, 10, 32, 0.88)' }}
+        >
+          <div className="relative w-full max-w-md max-h-[88dvh] flex flex-col rounded-3xl bg-gradient-to-b from-[#0f3688] to-[#06183d] border-[4px] border-[#091224] p-5 short:p-3.5 shadow-[0_12px_0_#071022]">
+            <button
+              onClick={() => setShowFriendsModal(false)}
+              className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-[#091224] border-2 border-sky-400/50 flex items-center justify-center cursor-pointer"
+              aria-label="Close Friends"
+            >
+              <X className="w-4 h-4 text-white" />
+            </button>
+            <div className="flex items-center gap-2.5">
+              <FriendsBubbleIcon className="w-9 h-9 shrink-0" />
+              <div>
+                <h2 className="font-display text-3xl font-black italic uppercase text-white frag-text-stroke-sm leading-none">
+                  Friends
+                </h2>
+                <div className="text-[11px] font-bold text-sky-200 mt-0.5">
+                  Invite rivals to a 1v1 custom room match.
+                </div>
+              </div>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleaned = friendInput.trim().slice(0, 16);
+                if (!cleaned) return;
+                setFriendsList((prev) => [
+                  { name: cleaned, heroId: 'ranger', trophies: 120, online: true },
+                  ...prev,
+                ]);
+                setFriendInput('');
+                onPlayUiSound();
+              }}
+              className="mt-3 flex gap-2"
+            >
+              <input
+                type="text"
+                value={friendInput}
+                onChange={(e) => setFriendInput(e.target.value)}
+                placeholder="Enter player name..."
+                className="flex-1 px-3 py-2 rounded-xl bg-[#091224] border-2 border-sky-400/50 focus:border-amber-300 outline-none text-sm font-bold text-white"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-gradient-to-b from-lime-300 to-green-600 border-2 border-[#091224] font-display text-sm font-black uppercase text-white frag-text-stroke-sm cursor-pointer"
+              >
+                Add
+              </button>
+            </form>
+            <div className="mt-3 overflow-y-auto flex flex-col gap-2">
+              {friendsList.map((f) => {
+                const fh = getHeroById(f.heroId);
+                return (
+                  <div
+                    key={f.name}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#091224]/75 border-2 border-sky-400/25"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <HeroEmblem hero={fh} size="sm" />
+                      <div className="min-w-0">
+                        <div className="font-display text-base font-extrabold uppercase text-white truncate leading-none">
+                          {f.name}
+                        </div>
+                        <div className="text-[10px] font-bold text-sky-300 mt-0.5 tabular-nums">
+                          {f.online ? 'Online' : 'Away'} · {f.trophies} Trophies
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFriendsModal(false);
+                        onOpenDuelModal();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-gradient-to-b from-amber-300 to-orange-500 border-2 border-[#091224] font-display text-xs font-black uppercase text-white frag-text-stroke-sm cursor-pointer shrink-0"
+                    >
+                      1v1
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: PIGGY GEM BANK ==================== */}
+      {showPiggyModal && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(2, 10, 32, 0.88)' }}
+        >
+          <div className="relative w-full max-w-sm rounded-3xl bg-gradient-to-b from-[#6b21a8] to-[#1e1b4b] border-[4px] border-[#091224] p-6 short:p-4 shadow-[0_12px_0_#071022] text-center">
+            <button
+              onClick={() => setShowPiggyModal(false)}
+              className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-[#091224] border-2 border-fuchsia-400/50 flex items-center justify-center cursor-pointer"
+              aria-label="Close Piggy Bank"
+            >
+              <X className="w-4 h-4 text-white" />
+            </button>
+            <div className="flex justify-center">
+              <PiggyBankIcon className="w-24 h-20" />
+            </div>
+            <h2 className="font-display text-3xl font-black italic uppercase text-white frag-text-stroke-sm mt-1">
+              Piggy Bank
+            </h2>
+            <p className="text-xs text-fuchsia-100 font-semibold mt-1">
+              Earn bonus gems every match you play and win.
+            </p>
+            <div className="mt-4 py-3 px-4 rounded-2xl bg-[#091224]/75 border-2 border-fuchsia-400/50 flex items-center justify-center gap-2">
+              <PurpleGemIcon className="w-7 h-7" />
+              <span className="font-display text-4xl font-black text-fuchsia-200 tabular-nums">
+                {piggyBonusGems}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={piggyBonusGems <= 0}
+              onClick={() => {
+                const amount = piggyBonusGems;
+                const nextClaimed = piggyClaimedCount + amount;
+                setPiggyClaimedCount(nextClaimed);
+                try {
+                  localStorage.setItem('fraggo_piggy_claimed', String(nextClaimed));
+                } catch {
+                  // ignore
+                }
+                onClaimPiggyGems?.(amount);
+                onPlayUiSound();
+                setShowPiggyModal(false);
+              }}
+              className="mt-4 w-full py-3 rounded-xl bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#f59e0b] disabled:opacity-45 border-[3px] border-[#091224] font-display text-2xl font-black uppercase text-white frag-play-stroke shadow-[0_5px_0_#071022] cursor-pointer disabled:cursor-default"
+            >
+              {piggyBonusGems > 0 ? 'Break & Claim' : 'Play More Matches'}
+            </button>
           </div>
         </div>
       )}

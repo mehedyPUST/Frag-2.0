@@ -8,7 +8,7 @@ export type GamePhase = 'title' | 'playing' | 'paused' | 'victory' | 'defeat';
 
 export type CameraMode = 'third' | 'first';
 
-export type MatchMode = 'classic' | 'suddendeath' | 'practice';
+export type MatchMode = 'classic' | 'suddendeath' | 'practice' | 'duel1v1';
 
 export type CardRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
@@ -68,11 +68,11 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     hasGun: true,
     weaponName: 'Viper Assault Rifle',
     abilityName: 'Flame Dash',
-    abilityDesc: 'Ignites forward in a fiery burst, dodging shots and restoring 35 HP.',
+    abilityDesc: 'Ignites forward in a fiery burst, dodging shots and restoring 90 HP.',
     ultimateName: 'Blazing Salvo',
     ultimateDesc: 'Overheats rifle for 5s with faster fire rate, speed boost, and fiery aura.',
     recoil: 0.011,
-    maxHp: 165,
+    maxHp: 413,
     speed: 11.4,
     fireRate: 7.5,
     damage: 20,
@@ -106,9 +106,9 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     abilityName: 'Shield Smash',
     abilityDesc: 'Raises heavy armor and slams forward with a shockwave knocking enemies back.',
     ultimateName: 'Juggernaut Rampage',
-    ultimateDesc: 'Gains massive iron armor, heals 80 HP, and unleashes a seismic slam.',
+    ultimateDesc: 'Gains massive iron armor, heals 200 HP, and unleashes a seismic slam.',
     recoil: 0.028,
-    maxHp: 310,
+    maxHp: 775,
     speed: 9.2,
     fireRate: 2.1,
     damage: 44,
@@ -140,11 +140,11 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     hasGun: true,
     weaponName: 'Eclipse Sniper Rifle',
     abilityName: 'Tactical Scope',
-    abilityDesc: 'Locks on with a piercing rail shot that slices straight through cover.',
+    abilityDesc: 'Locks on with a piercing rail shot that slices through enemies (stopped by walls).',
     ultimateName: 'Phantom Rail',
-    ultimateDesc: 'Fires a sweeping 3-beam precision rail volley across the entire arena.',
+    ultimateDesc: 'Fires a sweeping 3-beam precision rail volley across the arena.',
     recoil: 0.04,
-    maxHp: 130,
+    maxHp: 325,
     speed: 10.6,
     fireRate: 1.35,
     damage: 64,
@@ -180,7 +180,7 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     ultimateName: 'Team Recovery',
     ultimateDesc: 'Triggers a full-squad radiant recovery pulse healing all allies & boosting speed.',
     recoil: 0.012,
-    maxHp: 165,
+    maxHp: 413,
     speed: 10.9,
     fireRate: 4.5,
     damage: 24,
@@ -216,7 +216,7 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     ultimateName: 'Overvolt Storm',
     ultimateDesc: 'Charges into electric overdrive firing rapid plasma bolts with a huge EMP nova.',
     recoil: 0.015,
-    maxHp: 155,
+    maxHp: 388,
     speed: 11.2,
     fireRate: 5.4,
     damage: 28,
@@ -252,7 +252,7 @@ export const HERO_SPECS: Record<HeroClassId, HeroSpec> = {
     ultimateName: 'Apex Arsenal',
     ultimateDesc: 'Deploys twin overcharged sentry turrets surrounded by combat shock traps.',
     recoil: 0.017,
-    maxHp: 175,
+    maxHp: 438,
     speed: 10.4,
     fireRate: 4.0,
     damage: 30,
@@ -297,7 +297,7 @@ export interface AABB {
   minZ: number;
   maxZ: number;
   walkableTop?: boolean;
-  style?: 'wall' | 'cover' | 'pillar' | 'platform';
+  style?: 'wall' | 'cover' | 'pillar' | 'platform' | 'house';
 }
 
 export interface RampDef {
@@ -375,6 +375,14 @@ export const ARENA_OBSTACLES: AABB[] = [
   { id: 'r-spawn-r', minX: 5.2, maxX: 11.5, minY: 0, maxY: 2.6, minZ: -34.8, maxZ: -33.0, style: 'wall' },
   { id: 'r-spawn-gate-w', minX: -24.0, maxX: -18.5, minY: 0, maxY: 3.8, minZ: -35.8, maxZ: -34.0, style: 'pillar' },
   { id: 'r-spawn-gate-e', minX: 18.5, maxX: 24.0, minY: 0, maxY: 3.8, minZ: -35.8, maxZ: -34.0, style: 'pillar' },
+  // 4 Stylized Tactical Houses (solid walls — zero bullet penetration)
+  { id: 'house-b-w', minX: -19.2, maxX: -12.6, minY: 0, maxY: 5.0, minZ: 12.2, maxZ: 17.8, style: 'house' },
+  { id: 'house-b-e', minX: 12.6, maxX: 19.2, minY: 0, maxY: 5.0, minZ: 12.2, maxZ: 17.8, style: 'house' },
+  { id: 'house-r-w', minX: -19.2, maxX: -12.6, minY: 0, maxY: 5.0, minZ: -17.8, maxZ: -12.2, style: 'house' },
+  { id: 'house-r-e', minX: 12.6, maxX: 19.2, minY: 0, maxY: 5.0, minZ: -17.8, maxZ: -12.2, style: 'house' },
+  // 2 Compact Watchtower Cabins near midfield flanks
+  { id: 'house-mid-w', minX: -20.5, maxX: -16.5, minY: 0, maxY: 4.4, minZ: -6.8, maxZ: -3.0, style: 'house' },
+  { id: 'house-mid-e', minX: 16.5, maxX: 20.5, minY: 0, maxY: 4.4, minZ: 3.0, maxZ: 6.8, style: 'house' },
 ];
 
 export interface SquadMemberHud {

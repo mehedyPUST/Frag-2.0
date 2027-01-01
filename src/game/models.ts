@@ -484,21 +484,21 @@ export function buildArenaEnvironment(
   const sky = createSkyDome();
   scene.add(sky);
 
-  scene.fog = new THREE.Fog(0xdaf3ff, 115, 280);
-  scene.background = new THREE.Color(0xbae6fd);
+  scene.fog = new THREE.Fog(0x7dd3fc, 115, 290);
+  scene.background = new THREE.Color(0x0ea5e9);
 
   const seaMat = new THREE.MeshStandardMaterial({
     map: assets.seaTex,
-    color: 0x0ea5e9,
-    roughness: 0.16,
-    metalness: 0.46,
+    color: 0x0284c7,
+    roughness: 0.22,
+    metalness: 0.38,
   });
   const seaMesh = new THREE.Mesh(new THREE.PlaneGeometry(540, 540), seaMat);
   seaMesh.rotation.x = -Math.PI / 2;
   seaMesh.position.y = -9.5;
   scene.add(seaMesh);
 
-  const cliffMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.78, metalness: 0.06 });
+  const cliffMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.82, metalness: 0.1 });
   const baseSlab = new THREE.Mesh(new THREE.BoxGeometry(92, 6, 126), cliffMat);
   baseSlab.position.y = -3.05;
   baseSlab.receiveShadow = true;
@@ -567,6 +567,121 @@ export function buildArenaEnvironment(
     const cx = (ob.minX + ob.maxX) / 2;
     const cy = (ob.minY + ob.maxY) / 2;
     const cz = (ob.minZ + ob.maxZ) / 2;
+
+    if (ob.style === 'house') {
+      const isBlue = cz > 0;
+      const wallColor = cz > 8 ? 0xf1f5f9 : cz < -8 ? 0xf8fafc : 0xe2e8f0;
+      const roofColor = cz > 8 ? 0x0369a1 : cz < -8 ? 0xbe123c : 0xb45309;
+      const accentMat = cz > 8 ? blueTrimMat : cz < -8 ? redTrimMat : goldTrimMat;
+
+      const houseWallMat = new THREE.MeshStandardMaterial({
+        color: wallColor,
+        map: assets.concreteTex,
+        roughness: 0.62,
+        metalness: 0.08,
+      });
+      const roofMat = new THREE.MeshStandardMaterial({
+        color: roofColor,
+        roughness: 0.42,
+        metalness: 0.25,
+      });
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: isBlue ? 0x0ea5e9 : 0xfb923c,
+        emissiveIntensity: 0.45,
+        roughness: 0.12,
+        metalness: 0.85,
+      });
+      const doorMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.55,
+        metalness: 0.4,
+      });
+
+      // Solid masonry house body
+      const bodyH = h - 0.3;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, bodyH, d), houseWallMat);
+      body.position.set(cx, ob.minY + bodyH / 2, cz);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      scene.add(body);
+
+      // Stone foundation plinth
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(w + 0.36, 0.5, d + 0.36), darkMetalMat);
+      plinth.position.set(cx, ob.minY + 0.25, cz);
+      plinth.receiveShadow = true;
+      scene.add(plinth);
+
+      // Corner structural timber/steel pilasters
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.42, bodyH + 0.1, 0.42), accentMat);
+          post.position.set(cx + sx * (w / 2 - 0.05), ob.minY + bodyH / 2, cz + sz * (d / 2 - 0.05));
+          scene.add(post);
+        }
+      }
+
+      // Pitched gable / hip roof with eaves overhang
+      const roofOver = new THREE.Mesh(new THREE.BoxGeometry(w + 0.7, 0.38, d + 0.7), darkMetalMat);
+      roofOver.position.set(cx, ob.minY + bodyH + 0.15, cz);
+      roofOver.castShadow = true;
+      scene.add(roofOver);
+
+      const roofGeo = new THREE.ConeGeometry(Math.max(w, d) * 0.74, 2.35, 4);
+      roofGeo.rotateY(Math.PI / 4);
+      const roof = new THREE.Mesh(roofGeo, roofMat);
+      roof.scale.set(w / Math.max(w, d) + 0.08, 1, d / Math.max(w, d) + 0.08);
+      roof.position.set(cx, ob.minY + bodyH + 1.48, cz);
+      roof.castShadow = true;
+      roof.receiveShadow = true;
+      scene.add(roof);
+
+      // Chimney stack
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.5, 0.7), darkMetalMat);
+      chimney.position.set(cx + w * 0.24, ob.minY + bodyH + 1.55, cz - d * 0.16);
+      chimney.castShadow = true;
+      scene.add(chimney);
+
+      // Front door facing center arena + awning
+      const doorFaceZ = cz > 0 ? -1 : 1;
+      const door = new THREE.Mesh(new THREE.BoxGeometry(1.35, 2.3, 0.18), doorMat);
+      door.position.set(cx, ob.minY + 1.15, cz + doorFaceZ * (d / 2 + 0.02));
+      scene.add(door);
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.16, 0.9), accentMat);
+      awning.position.set(cx, ob.minY + 2.45, cz + doorFaceZ * (d / 2 + 0.38));
+      awning.rotation.x = doorFaceZ * 0.24;
+      scene.add(awning);
+
+      // Recessed framed windows on front, back, left & right walls
+      for (const faceZ of [-1, 1]) {
+        for (const wxOff of [-w * 0.28, w * 0.28]) {
+          if (faceZ === doorFaceZ && Math.abs(wxOff) < 1.1) continue;
+          const frame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.25, 0.16), darkMetalMat);
+          frame.position.set(cx + wxOff, ob.minY + bodyH * 0.56, cz + faceZ * (d / 2 + 0.01));
+          scene.add(frame);
+          const pane = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.0, 0.2), glassMat);
+          pane.position.set(cx + wxOff, ob.minY + bodyH * 0.56, cz + faceZ * (d / 2 + 0.02));
+          scene.add(pane);
+        }
+      }
+      for (const faceX of [-1, 1]) {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.25, 1.55), darkMetalMat);
+        frame.position.set(cx + faceX * (w / 2 + 0.01), ob.minY + bodyH * 0.56, cz);
+        scene.add(frame);
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.0, 1.3), glassMat);
+        pane.position.set(cx + faceX * (w / 2 + 0.02), ob.minY + bodyH * 0.56, cz);
+        scene.add(pane);
+      }
+
+      // Roofline team accent stripe
+      const band = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.14, 0.24, d + 0.14),
+        cz > 8 ? blueGlowMat : cz < -8 ? redGlowMat : goldGlowMat
+      );
+      band.position.set(cx, ob.minY + bodyH - 0.18, cz);
+      scene.add(band);
+      continue;
+    }
 
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), concreteMat);
     mesh.position.set(cx, cy, cz);

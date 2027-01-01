@@ -81,6 +81,13 @@ import {
 } from './game/lobbyState';
 import { HeroEmblem } from './components/HeroEmblem';
 import { MobileControls } from './components/MobileControls';
+import { DuelRoomModal } from './components/DuelRoomModal';
+import {
+  DuelRoomClient,
+  type DuelCountdownEvent,
+  type RoomSnapshot,
+  type RoomTransportMode,
+} from './game/duelRoom';
 import {
   requestLandscapeFullscreen,
   toggleFullscreenLandscape,
@@ -156,6 +163,14 @@ export default function App() {
   const [showGiftModal, setShowGiftModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showScoreboard, setShowScoreboard] = useState(false);
+  const [showDuelModal, setShowDuelModal] = useState(false);
+  const [duelRoom, setDuelRoom] = useState<RoomSnapshot | null>(null);
+  const [duelError, setDuelError] = useState('');
+  const [duelCountdown, setDuelCountdown] = useState<number | null>(null);
+  const duelClientRef = useRef<DuelRoomClient | null>(null);
+  const duelRoomRef = useRef<RoomSnapshot | null>(null);
+  const duelCountdownTimerRef = useRef<number | null>(null);
+  const duelActiveNetworkRef = useRef(false);
   const [sensitivity, setSensitivity] = useState(1.0);
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState('');
@@ -163,6 +178,62 @@ export default function App() {
   const [dismissRotatePrompt, setDismissRotatePrompt] = useState(false);
   const mobileEnv = useMobileEnv();
   const { useMobileHud, isPortraitPhone, isFullscreen } = mobileEnv;
+
+  useEffect(() => {
+    duelRoomRef.current = duelRoom;
+  }, [duelRoom]);
+
+  const clearDuelCountdown = () => {
+    if (duelCountdownTimerRef.current !== null) {
+      window.clearInterval(duelCountdownTimerRef.current);
+      duelCountdownTimerRef.current = null;
+    }
+    setDuelCountdown(null);
+  };
+
+  const launchDuelCountdown = (
+    localHero: FraggoHeroId,
+    remoteHero: FraggoHeroId,
+    localTeam: 'blue' | 'red',
+    remoteMode: 'network' | 'bot'
+  ) => {
+    clearDuelCountdown();
+    duelActiveNetworkRef.current = remoteMode === 'network';
+    setShowDuelModal(false);
+    setShowMissions(false);
+    setShowNotifications(false);
+    setShowGiftModal(false);
+    setShowSettings(false);
+    setDismissRotatePrompt(false);
+    if (mobileEnv.isTouchDevice || mobileEnv.isCompactViewport) {
+      void requestLandscapeFullscreen();
+    }
+    engineRef.current?.startDuel1v1(localHero, remoteHero, localTeam, remoteMode);
+    engineRef.current?.setInputFrozen(true);
+
+    let remain = 3;
+    setDuelCountdown(remain);
+    duelCountdownTimerRef.current = window.setInterval(() => {
+      remain -= 1;
+      if (remain > 0) {
+        setDuelCountdown(remain);
+      } else if (remain === 0) {
+        setDuelCountdown(0);
+        engineRef.current?.setInputFrozen(false);
+        engineRef.current?.playUiSwitch();
+      } else {
+        clearDuelCountdown();
+      }
+    }, 900);
+  };
+
+  const handleReturnToLobby = () => {
+    clearDuelCountdown();
+    duelActiveNetworkRef.current = false;
+    duelClientRef.current?.close(true);
+    setDuelRoom(null);
+    engineRef.current?.returnToTitle();
+  };
 
   const showToast = (text: string) => {
     const id = performance.now();
@@ -225,10 +296,57 @@ export default function App() {
       onPlayerHurt: () => setHurtFlash(performance.now()),
       onProfileUpdate: (next) => setProfile(next),
       onContextLost: () => setContextLost(true),
+      onDuelLocalShot: (shot) => {
+        if (duelActiveNetworkRef.current) duelClientRef.current?.sendShot(shot);
+      },
+      onDuelHitRemote: (damage, crit) => {
+        if (duelActiveNetworkRef.current) duelClientRef.current?.sendHit(damage, crit);
+      },
+      onDuelLocalDied: () => {
+        if (duelActiveNetworkRef.current) duelClientRef.current?.sendDied();
+      },
     });
     engineRef.current = engine;
 
+    const duelClient = new DuelRoomClient({
+      onSnapshot: (snap) => {
+        setDuelRoom(snap);
+        if (snap) setDuelError('');
+      },
+      onError: (msg) => setDuelError(msg),
+      onCountdown: (ev: DuelCountdownEvent) => {
+        const snap = duelRoomRef.current;
+        const localTeam = snap?.team ?? 'blue';
+        const localHero = localTeam === 'blue' ? ev.hostHero : ev.guestHero;
+        const remoteHero = localTeam === 'blue' ? ev.guestHero : ev.hostHero;
+        launchDuelCountdown(localHero, remoteHero, localTeam, 'network');
+      },
+      onRemoteState: (state) => {
+        engineRef.current?.applyRemoteDuelState(state);
+      },
+      onRemoteShot: (shot) => {
+        engineRef.current?.applyRemoteDuelShot(shot);
+      },
+      onRemoteHit: (damage, crit) => {
+        engineRef.current?.applyRemoteDuelDamage(damage, crit);
+      },
+      onRemoteDied: () => {
+        // Remote KO is already tracked via damage; local state sync handles respawn.
+      },
+      onClosed: (reason) => {
+        clearDuelCountdown();
+        duelActiveNetworkRef.current = false;
+        setDuelRoom(null);
+        setDuelError(reason);
+        showToast(reason);
+      },
+    });
+    duelClientRef.current = duelClient;
+
     return () => {
+      clearDuelCountdown();
+      duelClient.close(false);
+      duelClientRef.current = null;
       engine.dispose();
       engineRef.current = null;
     };
@@ -287,6 +405,17 @@ export default function App() {
     engineRef.current?.setBackgroundPaused(phase === 'title');
   }, [phase]);
 
+  // 20Hz live state sync for active network 1v1 duels
+  useEffect(() => {
+    if (phase !== 'playing' || !duelActiveNetworkRef.current) return;
+    const id = window.setInterval(() => {
+      if (!duelActiveNetworkRef.current) return;
+      const st = engineRef.current?.getLocalDuelState();
+      if (st) duelClientRef.current?.sendState(st);
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [phase, duelRoom?.started]);
+
   // Award Gifts Hunt tokens, Season Pass XP, Club Chest progress & a Chest drop whenever a match finishes
   useEffect(() => {
     if ((phase !== 'victory' && phase !== 'defeat') || !hud) return;
@@ -342,14 +471,23 @@ export default function App() {
         return;
       }
       if (e.code === 'Escape' || e.code === 'KeyB') {
-        if (showSettings) setShowSettings(false);
+        if (showDuelModal) setShowDuelModal(false);
+        else if (showSettings) setShowSettings(false);
         else if (showGiftModal) setShowGiftModal(false);
         else if (showMissions) setShowMissions(false);
         else if (showNotifications) setShowNotifications(false);
         else if (navTab !== 'home') setNavTab('home');
       } else if (e.code === 'KeyM') {
         engineRef.current?.toggleMute();
-      } else if (e.code === 'Enter' && navTab === 'home' && !showGiftModal && !showMissions && !showNotifications && !showSettings) {
+      } else if (
+        e.code === 'Enter' &&
+        navTab === 'home' &&
+        !showDuelModal &&
+        !showGiftModal &&
+        !showMissions &&
+        !showNotifications &&
+        !showSettings
+      ) {
         if (activeUnlocked) {
           engineRef.current?.startMatch(activeHero.engineClass, selectedMode, lobby.battleDeck);
         }
@@ -357,7 +495,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, navTab, showGiftModal, showMissions, showNotifications, showSettings, activeHero, activeUnlocked, selectedMode, lobby.battleDeck]);
+  }, [phase, navTab, showDuelModal, showGiftModal, showMissions, showNotifications, showSettings, activeHero, activeUnlocked, selectedMode, lobby.battleDeck]);
 
   const handleSelectHero = (id: FraggoHeroId) => {
     setPoseMode('idle');
@@ -408,12 +546,19 @@ export default function App() {
   const handleStartBattle = (modeOverride?: MatchMode) => {
     if (deployingMode) return;
     const mode = modeOverride ?? selectedMode;
+    if (mode === 'duel1v1') {
+      setDuelError('');
+      setShowDuelModal(true);
+      return;
+    }
+    duelActiveNetworkRef.current = false;
     setSelectedMode(mode);
     const playHero = activeUnlocked ? activeHero : FRAGGO_HEROES[0];
     setShowMissions(false);
     setShowNotifications(false);
     setShowGiftModal(false);
     setShowSettings(false);
+    setShowDuelModal(false);
     setDeployingMode(mode);
     setDismissRotatePrompt(false);
     if (mobileEnv.isTouchDevice || mobileEnv.isCompactViewport) {
@@ -424,6 +569,34 @@ export default function App() {
       setDeployingMode(null);
       engineRef.current?.startMatch(playHero.engineClass, mode, lobby.battleDeck);
     }, 780);
+  };
+
+  const handleHostDuel = (
+    transport: RoomTransportMode,
+    roomId: string,
+    password: string,
+    heroId: FraggoHeroId
+  ) => {
+    setDuelError('');
+    duelClientRef.current?.hostRoom(transport, roomId, password, lobby.playerName || 'HOST', heroId);
+  };
+
+  const handleJoinDuel = (
+    transport: RoomTransportMode,
+    roomId: string,
+    password: string,
+    heroId: FraggoHeroId
+  ) => {
+    setDuelError('');
+    duelClientRef.current?.joinRoom(transport, roomId, password, lobby.playerName || 'CHALLENGER', heroId);
+  };
+
+  const handleStartOfflineBotDuel = (heroId: FraggoHeroId) => {
+    const rivals = FRAGGO_HEROES.filter((h) => h.id !== heroId);
+    const rival = rivals[Math.floor(Math.random() * rivals.length)]?.id ?? 'titan';
+    duelClientRef.current?.close(true);
+    setDuelRoom(null);
+    launchDuelCountdown(heroId, rival, 'blue', 'bot');
   };
 
   const handleClaimDaily = () => {
@@ -676,6 +849,7 @@ export default function App() {
       {phase === 'title' && (
         <FraggoLobby3D
           heroId={activeHero.id}
+          heroLevels={roster.heroLevels}
           viewMode={lobbyViewMode}
           cameraPreset={cameraPreset}
           poseMode={poseMode}
@@ -684,6 +858,7 @@ export default function App() {
             setPoseMode((p) => (p === 'inspect' ? 'idle' : 'inspect'));
             engineRef.current?.playUiSwitch();
           }}
+          onSelectHeroFromStage={handleSelectHero}
         />
       )}
 
@@ -726,10 +901,36 @@ export default function App() {
             Deploying Squad
           </div>
           <div className="mt-1 font-display text-lg font-bold uppercase tracking-wider text-sky-300">
-            {deployingMode === 'classic' ? 'Classic Arena' : deployingMode === 'suddendeath' ? '2x Mayhem' : 'Practice Range'} · Solaris Stadium
+            {deployingMode === 'classic'
+              ? 'Classic Arena'
+              : deployingMode === 'suddendeath'
+              ? '2x Mayhem'
+              : deployingMode === 'duel1v1'
+              ? '1v1 Duel'
+              : 'Practice Range'}{' '}
+            · Solaris Stadium
           </div>
           <div className="mt-5 w-56 h-2.5 rounded-full bg-slate-800 overflow-hidden border border-slate-600">
             <div className="h-full w-full bg-gradient-to-r from-sky-400 to-amber-400" />
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 1V1 DUEL 3-2-1-FIGHT COUNTDOWN ==================== */}
+      {duelCountdown !== null && phase === 'playing' && (
+        <div className="pointer-events-none fixed inset-0 z-[85] flex flex-col items-center justify-center bg-slate-950/45">
+          <div className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-[0.28em] text-fuchsia-300 mb-2">
+            1v1 Duel · First to 5 KOs
+          </div>
+          <div
+            key={duelCountdown}
+            className={`font-display font-extrabold italic uppercase frag-text-stroke leading-none drop-shadow-[0_10px_0_#020617] ${
+              duelCountdown > 0
+                ? 'text-[110px] sm:text-[150px] short:text-[84px] text-amber-300'
+                : 'text-[76px] sm:text-[110px] short:text-[64px] text-emerald-400'
+            }`}
+          >
+            {duelCountdown > 0 ? duelCountdown : 'FIGHT!'}
           </div>
         </div>
       )}
@@ -899,7 +1100,7 @@ export default function App() {
                 <Pause className="w-3.5 h-3.5" />
               </button>
               <button
-                onClick={() => engineRef.current?.returnToTitle()}
+                onClick={handleReturnToLobby}
                 className="w-8 h-8 rounded-lg bg-rose-600 text-white border-2 border-slate-950 shadow-[0_2px_0_#0f172a] flex items-center justify-center cursor-pointer"
                 aria-label="Exit to Lobby"
               >
@@ -950,7 +1151,7 @@ export default function App() {
                 <Pause className="w-3.5 h-3.5" />
               </button>
               <button
-                onClick={() => engineRef.current?.returnToTitle()}
+                onClick={handleReturnToLobby}
                 className="h-9 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white border-2 border-slate-950 shadow-[0_3px_0_#0f172a] flex items-center gap-1 text-[11px] font-display font-extrabold uppercase cursor-pointer"
               >
                 <KeyCap dark>B</KeyCap>
@@ -1443,6 +1644,10 @@ export default function App() {
           onUnlockHero={handleUnlockHero}
           onUpgradeHero={handleUpgradeHero}
           onStartBattle={handleStartBattle}
+          onOpenDuelModal={() => {
+            setDuelError('');
+            setShowDuelModal(true);
+          }}
           onClaimDaily={handleClaimDaily}
           onClaimFreeChest={handleClaimFreeChest}
           onClaimMission={handleClaimMission}
@@ -1463,6 +1668,21 @@ export default function App() {
             updateLobby({ ...lobby, playerName: name });
             showToast(`Name updated to ${name}!`);
           }}
+          onLotteryReward={(coins, gems, label) => {
+            engineRef.current?.setProfile({
+              ...profile,
+              coins: Math.max(0, profile.coins + coins),
+              gems: Math.max(0, profile.gems + gems),
+            });
+            showToast(`Lottery: ${label}!`);
+          }}
+          onClaimPiggyGems={(gems) => {
+            engineRef.current?.setProfile({
+              ...profile,
+              gems: profile.gems + gems,
+            });
+            showToast(`Piggy Bank: +${gems} Gems!`);
+          }}
           chestReveal={chestReveal}
           onCloseChestReveal={() => setChestReveal(null)}
           toast={toast}
@@ -1481,6 +1701,31 @@ export default function App() {
         />
       )}
 
+      {/* ==================== 1V1 CUSTOM ROOM MODAL ==================== */}
+      {phase === 'title' && showDuelModal && (
+        <DuelRoomModal
+          playerName={lobby.playerName || 'FRAGGER'}
+          selectedHero={activeUnlocked ? activeHero.id : FRAGGO_HEROES[0].id}
+          room={duelRoom}
+          error={duelError}
+          onClearError={() => setDuelError('')}
+          onClose={() => setShowDuelModal(false)}
+          onHost={handleHostDuel}
+          onJoin={handleJoinDuel}
+          onChangeHero={(heroId) => {
+            updateRoster({ ...roster, selectedHeroId: heroId });
+            duelClientRef.current?.updateHero(heroId);
+          }}
+          onStartNetworkMatch={() => duelClientRef.current?.startMatch()}
+          onStartOfflineBotDuel={handleStartOfflineBotDuel}
+          onLeaveRoom={() => {
+            duelClientRef.current?.close(true);
+            setDuelRoom(null);
+            setDuelError('');
+          }}
+        />
+      )}
+
       {/* ==================== PAUSE MODAL ==================== */}
       {phase === 'paused' && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/65 p-3">
@@ -1496,7 +1741,7 @@ export default function App() {
               <button onClick={() => handleStartBattle()} className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border-2 border-slate-950 font-display text-lg font-bold uppercase cursor-pointer flex items-center justify-center gap-2">
                 <KeyCap dark>G</KeyCap><span>Restart</span>
               </button>
-              <button onClick={() => engineRef.current?.returnToTitle()} className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 border-2 border-slate-950 font-display text-lg font-bold uppercase cursor-pointer flex items-center justify-center gap-2">
+              <button onClick={handleReturnToLobby} className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 border-2 border-slate-950 font-display text-lg font-bold uppercase cursor-pointer flex items-center justify-center gap-2">
                 <KeyCap dark>B</KeyCap><span>Back to Lobby</span>
               </button>
             </div>
@@ -1580,7 +1825,7 @@ export default function App() {
               <button onClick={() => handleStartBattle()} className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 border-[3px] border-slate-950 font-display text-2xl font-extrabold italic uppercase cursor-pointer">
                 <KeyCap>Enter</KeyCap><RotateCcw className="w-5 h-5" /><span>Play Again</span>
               </button>
-              <button onClick={() => engineRef.current?.returnToTitle()} className="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border-[3px] border-slate-950 font-display text-lg font-extrabold uppercase cursor-pointer flex items-center gap-1.5">
+              <button onClick={handleReturnToLobby} className="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border-[3px] border-slate-950 font-display text-lg font-extrabold uppercase cursor-pointer flex items-center gap-1.5">
                 <KeyCap dark>B</KeyCap><span>Lobby</span>
               </button>
             </div>
