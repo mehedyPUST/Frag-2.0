@@ -135,7 +135,7 @@ private data class HumanProfile(
 
 object HeroGLBuilder {
     private fun profileFor(id: String): HumanProfile = when (id) {
-        "longshot" -> HumanProfile(0xE8B897L, 0xCC9574L, 0x261B14L, 0x3D2C20L, 0x38BDF8L, 0xC47462L, false, false, "hood")
+        "longshot" -> HumanProfile(0xE3A47DL, 0xC4835EL, 0xE6ECF5L, 0xFFFFFFL, 0x0B95FFL, 0xBD6F5FL, false, false, "longshot_goggles")
         "drcrow" -> HumanProfile(0xD4AC90L, 0xB88B6FL, 0x1E2228L, 0x323944L, 0x4ADE80L, 0xA06B59L, false, false, "masked")
         "andrometa" -> HumanProfile(0xD89F7CL, 0xBA7E5CL, 0x1B142AL, 0x3A2454L, 0x22D3EEL, 0xBE5E6BL, true, false, "ponytail")
         "ronin" -> HumanProfile(0xE2B18CL, 0xC48E68L, 0x14171CL, 0x2B303AL, 0xFACC15L, 0xB66C5AL, false, false, "masked")
@@ -246,7 +246,22 @@ object HeroGLBuilder {
 
         // Signature Back Gear tailored cleanly to human spine
         when (hero.id) {
-            "longshot" -> bodyB.addBox(0f, hipY + 0.12f, -chestRz - 0.06f, chestRx * 1.55f, 0.86f, 0.028f, sec, rotX = 0.13f)
+            "longshot" -> {
+                val brightWhite = 0xF4F7FBL
+                val goldTrim = 0xFACC15L
+                val cyanGlow = 0x0B95FFL
+                // White front racing stripe + gold chest edge piping + tall collar
+                bodyB.addBox(0f, hipY + 0.34f, chestRz * 1.04f, 0.068f, 0.38f, 0.022f, brightWhite)
+                bodyB.addBox(-0.044f, hipY + 0.34f, chestRz * 1.05f, 0.016f, 0.39f, 0.020f, goldTrim)
+                bodyB.addBox(0.044f, hipY + 0.34f, chestRz * 1.05f, 0.016f, 0.39f, 0.020f, goldTrim)
+                bodyB.addBox(0f, hipY + 0.56f, -0.02f, 0.19f, 0.09f, 0.14f, pri)
+                bodyB.addBox(0f, hipY + 0.59f, -0.02f, 0.20f, 0.026f, 0.15f, goldTrim)
+                // Flowing blue coat tail with gold hem
+                bodyB.addBox(0f, hipY - 0.04f, -chestRz - 0.045f, chestRx * 1.72f, 0.62f, 0.032f, pri, rotX = 0.11f)
+                bodyB.addBox(0f, hipY - 0.34f, -chestRz - 0.08f, chestRx * 1.76f, 0.048f, 0.036f, goldTrim, rotX = 0.11f)
+                // Glowing blue sniper energy emblem on chest & back
+                bodyB.addSphere(0f, hipY + 0.44f, chestRz * 1.15f, 0.026f, 0.026f, 0.014f, cyanGlow, emissive = 0.95f)
+            }
             "drcrow" -> {
                 bodyB.addBox(0f, hipY - 0.08f, -chestRz - 0.06f, chestRx * 1.75f, 0.84f, 0.03f, pants, rotX = 0.15f)
                 bodyB.addCapsule(-0.075f, hipY + 0.42f, -chestRz - 0.08f, 0.038f, 0.18f, acc, emissive = 0.9f)
@@ -379,6 +394,19 @@ object HeroGLBuilder {
                     headB.addCylinder(k * 0.026f, 0.33f, 0.015f - abs(k) * 0.01f, 0.006f, 0.024f, 0.08f, if (k % 2 == 0) hp.hair else hp.hairLight, rotX = -0.35f, rotZ = -k * 0.16f)
                 }
             }
+            "longshot_goggles" -> {
+                // Sleek slicked-back silver-white hair + dark tactical goggles with glowing cyan lenses
+                for (k in -2..2) {
+                    headB.addTaperedLimb(k * 0.022f, 0.305f, 0.055f, k * 0.025f, 0.29f, -0.095f, 0.024f, 0.012f, if (k % 2 == 0) hp.hair else hp.hairLight, segments = 8)
+                }
+                val goggleFrame = 0x191F2CL
+                val cyanGlow = 0x0B95FFL
+                headB.addBox(0f, 0.220f, 0.072f, 0.195f, 0.056f, 0.046f, goggleFrame)
+                headB.addBox(-0.045f, 0.220f, 0.092f, 0.066f, 0.036f, 0.018f, cyanGlow, emissive = 0.95f)
+                headB.addBox(0.045f, 0.220f, 0.092f, 0.066f, 0.036f, 0.018f, cyanGlow, emissive = 0.95f)
+                headB.addBox(-0.088f, 0.220f, 0.005f, 0.018f, 0.022f, 0.145f, goggleFrame)
+                headB.addBox(0.088f, 0.220f, 0.005f, 0.018f, 0.022f, 0.145f, goggleFrame)
+            }
             "hood" -> {
                 headB.addEllipsoid(0f, 0.235f, -0.036f, hrX * 1.22f, 0.13f, hrZ * 1.22f, sec, stacks = 10, slices = 18)
             }
@@ -452,10 +480,18 @@ object HeroGLBuilder {
         // Realistic Weapons scaled cleanly to human hands
         when (hero.id) {
             "longshot", "vex" -> {
-                rArmB.addBox(-0.008f, -0.20f, 0.43f, 0.052f, 0.092f, 0.46f, steel)
-                rArmB.addCylinder(-0.008f, -0.18f, 0.88f, 0.015f, 0.021f, 0.56f, darkMetal, rotX = halfPi)
+                val isLs = hero.id == "longshot"
+                val gunBody = if (isLs) 0x232936L else steel
+                val gunTrim = if (isLs) 0xFACC15L else acc
+                val lensCol = if (isLs) 0x0B95FFL else acc
+                rArmB.addBox(-0.008f, -0.20f, 0.43f, 0.052f, 0.092f, 0.46f, gunBody)
+                if (isLs) {
+                    rArmB.addBox(-0.008f, -0.20f, 0.43f, 0.058f, 0.022f, 0.38f, gunTrim)
+                    rArmB.addBox(-0.008f, -0.22f, 0.26f, 0.044f, 0.068f, 0.16f, 0xF4F7FBL)
+                }
+                rArmB.addCylinder(-0.008f, -0.18f, 0.88f, 0.015f, 0.021f, 0.56f, if (isLs) 0x9EA8B8L else darkMetal, rotX = halfPi)
                 rArmB.addCylinder(-0.008f, -0.11f, 0.45f, 0.026f, 0.032f, 0.28f, darkMetal, rotX = halfPi)
-                rArmB.addSphere(-0.008f, -0.11f, 0.595f, 0.022f, 0.022f, 0.012f, acc, emissive = 0.95f)
+                rArmB.addSphere(-0.008f, -0.11f, 0.595f, 0.024f, 0.024f, 0.014f, lensCol, emissive = 0.98f)
                 rArmB.addBox(-0.008f, -0.28f, 0.41f, 0.036f, 0.105f, 0.068f, darkMetal, rotX = 0.18f)
             }
             "titan" -> {

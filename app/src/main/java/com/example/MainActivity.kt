@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,8 +97,11 @@ private fun FraggoAppRoot(vm: FraggoViewModel = viewModel()) {
             DuelRoomModal(state = state, vm = vm)
         }
 
-        // Sleek FRAGGO Boot Splash
-        if (state.showBoot) {
+        // Cinematic Animated FRAGGO Boot Splash with smooth fade-out
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.showBoot,
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(320)),
+        ) {
             BootSplashOverlay(
                 progress = state.bootProgress,
                 onSkip = { vm.dismissBoot() },
@@ -106,61 +112,128 @@ private fun FraggoAppRoot(vm: FraggoViewModel = viewModel()) {
 
 @Composable
 private fun BootSplashOverlay(progress: Int, onSkip: () -> Unit) {
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "boot")
+    val ringRot by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(4200, easing = androidx.compose.animation.core.LinearEasing),
+        ),
+        label = "ring_rot",
+    )
+    val glowPulse by inf.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.08f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "glow_pulse",
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.radialGradient(
-                    colors = listOf(Color(0xFF1D4ED8), FragNavy, FragNavyDeep),
+                    colors = listOf(Color(0xFF1E40AF), FragNavy, FragNavyDeep),
                 )
             )
             .clickable(onClick = onSkip),
         contentAlignment = Alignment.Center,
     ) {
+        // Rotating orbital arena ring behind logo
+        androidx.compose.foundation.Canvas(modifier = Modifier.size(310.dp)) {
+            val r = size.minDimension * 0.44f
+            val c = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.5f)
+            drawCircle(
+                color = FragSky.copy(alpha = 0.16f),
+                radius = r * glowPulse,
+                center = c,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f),
+            )
+            drawArc(
+                color = FragAmber.copy(alpha = 0.72f),
+                startAngle = ringRot,
+                sweepAngle = 72f,
+                useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(c.x - r, c.y - r),
+                size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6f, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+            )
+            drawArc(
+                color = FragSky.copy(alpha = 0.65f),
+                startAngle = ringRot + 180f,
+                sweepAngle = 60f,
+                useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(c.x - r, c.y - r),
+                size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 5f, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+            )
+        }
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(FragOutline.copy(alpha = 0.75f))
+                    .border(1.5.dp, FragSky.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = "SEASON 1 · SOLARIS ARENA",
+                    fontFamily = DisplayFont,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 11.sp,
+                    color = FragSky,
+                    letterSpacing = 2.sp,
+                )
+            }
             Text(
                 text = "FRAGGO",
                 fontFamily = DisplayFont,
                 fontWeight = FontWeight.Black,
                 fontStyle = FontStyle.Italic,
-                fontSize = 68.sp,
+                fontSize = 72.sp,
                 color = FragAmber,
-                letterSpacing = 2.sp,
+                letterSpacing = 3.sp,
             )
-            Text(
-                text = "SOLARIS ARENA HERO SHOOTER",
-                fontFamily = DisplayFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                color = FragSky,
-                letterSpacing = 2.sp,
-            )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Box(
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(256.dp)
                     .height(14.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(FragOutline)
-                    .border(2.dp, FragSky.copy(alpha = 0.6f), RoundedCornerShape(8.dp)),
+                    .border(2.dp, FragSky.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .fillMaxWidth((progress / 100f).coerceIn(0.05f, 1f))
-                        .background(Brush.horizontalGradient(listOf(FragSky, FragAmber))),
+                        .background(Brush.horizontalGradient(listOf(FragSky, FragCyan, FragAmber))),
                 )
             }
             Text(
-                text = "LOADING ARENA... $progress%",
+                text = "DEPLOYING 3D SQUAD... $progress%",
                 fontFamily = DisplayFont,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
                 color = Color(0xFFCBD5E1),
+                letterSpacing = 1.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "TIP: Switch heroes mid-fight to outplay enemy bunkers & cores",
+                fontFamily = BodyFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                color = FragSky.copy(alpha = 0.8f),
             )
         }
     }
 }
+

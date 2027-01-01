@@ -1,9 +1,13 @@
 package com.example.ui.lobby
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,14 +16,23 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -29,10 +42,11 @@ import androidx.compose.ui.unit.sp
 import com.example.data.*
 import com.example.ui.FraggoUiState
 import com.example.ui.FraggoViewModel
-import com.example.ui.components.ChestGraphic
-import com.example.ui.components.CurrencyBadge
-import com.example.ui.components.FragIconPill
+import com.example.ui.components.*
 import com.example.ui.theme.*
+
+private val FragHardShadow = Color(0xFF071022)
+private val FragPlayStroke = Color(0xFF4D2A00)
 
 private fun formatCountdown(sec: Long): String {
     val s = sec.coerceAtLeast(0L)
@@ -48,6 +62,7 @@ fun FraggoLobbyScreen(
     modifier: Modifier = Modifier,
 ) {
     val activeHero = FraggoData.heroById(state.lobby.selectedHeroId)
+    val titanHero = FraggoData.heroById("titan")
     val playerLevel = 1 + state.profile.trophies / 55 + state.profile.wins / 2
     val xpValue = (state.profile.totalElims * 180 + state.profile.trophies * 15 + state.profile.matches * 90) % 1000
     val arena = FraggoData.getArenaForTrophies(state.profile.trophies)
@@ -58,11 +73,12 @@ fun FraggoLobbyScreen(
     val readySeason = FraggoData.SEASON_PASS_TIERS.count { state.lobby.seasonXp >= it.xpRequired && it.id !in state.lobby.claimedSeasonTiers }
     val readyGifts = FraggoData.GIFTS_HUNT_TIERS.count { state.lobby.gifts >= it.giftsRequired && it.id !in state.lobby.claimedGiftsTiers }
     val readyTrophy = FraggoData.TROPHY_ROAD.count { state.profile.trophies >= it.trophies && it.id !in state.lobby.claimedTrophyTiers }
+    val clubChestReady = state.lobby.clubChestProgress >= state.lobby.clubChestMax && !state.lobby.clubChestClaimed
     val piggyGems = ((20 + state.profile.matches * 15 + state.profile.wins * 20).coerceAtMost(120) - state.lobby.piggyClaimedCount).coerceAtLeast(0)
     val anyUnlocking = state.lobby.chestSlots.any { it != null && it.unlockEndsAtMs != null && it.unlockEndsAtMs > state.nowMs }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Live animated Solaris arena & 4-hero pedestal stage
+        // Live GPU 3D Solaris Hangar & Squad Pedestal
         LobbyStageBackdrop(
             selectedHeroId = state.lobby.selectedHeroId,
             battleDeck = state.lobby.battleDeck,
@@ -80,332 +96,640 @@ fun FraggoLobbyScreen(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // ---------- TOP BAR ----------
+            // ==================== TOP BAR (REFERENCE COMMIT LAYOUT) ====================
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Top-Left: Profile + Level/XP + Friends
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // TOP-LEFT: Green-backed Avatar + Name + Blue Level + X/50 XP Bar + White Friends Bubble
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
+                            .testTag("profile_button")
                             .clickable { vm.setNavTab(LobbyNavTab.PROFILE) },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Image(
-                            painter = painterResource(activeHero.portraitRes),
-                            contentDescription = activeHero.name,
-                            contentScale = ContentScale.Crop,
+                        Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
+                                .offset(y = 0.dp)
                                 .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF059669))
                                 .border(2.5.dp, FragOutline, RoundedCornerShape(9.dp)),
-                        )
-                        Column {
-                            Text(
-                                text = state.lobby.playerName,
-                                fontFamily = DisplayFont,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 14.sp,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        ) {
+                            Image(
+                                painter = painterResource(activeHero.portraitRes),
+                                contentDescription = activeHero.name,
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter,
+                                modifier = Modifier.fillMaxSize(),
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            OutlinedFragText(
+                                text = state.lobby.playerName,
+                                fontSize = 14.sp,
+                                strokeWidthPx = 4f,
+                                letterSpacing = 0.3.sp,
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Brush.verticalGradient(listOf(FragSky, FragBlueDeep)))
-                                        .border(1.5.dp, FragOutline, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 5.dp),
+                                        .size(width = 19.dp, height = 18.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Brush.verticalGradient(listOf(Color(0xFF7DD3FC), Color(0xFF2563EB))))
+                                        .border(1.8.dp, FragOutline, RoundedCornerShape(5.dp)),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Text("$playerLevel", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 10.sp, color = Color.White)
+                                    Text(
+                                        text = "$playerLevel",
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 10.sp,
+                                        color = Color.White,
+                                    )
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .width(56.dp)
-                                        .height(10.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(FragOutline),
+                                        .width(62.dp)
+                                        .height(15.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(FragOutline)
+                                        .border(1.8.dp, FragOutline, RoundedCornerShape(5.dp)),
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .fillMaxWidth((xpValue / 1000f).coerceIn(0.18f, 1f))
-                                            .background(Brush.horizontalGradient(listOf(FragSky, FragCyan))),
+                                            .background(Brush.horizontalGradient(listOf(FragSky, Color(0xFF3B82F6)))),
+                                    )
+                                    OutlinedFragText(
+                                        text = "${xpValue / 20}/50",
+                                        fontSize = 9.sp,
+                                        strokeWidthPx = 3f,
+                                        modifier = Modifier.align(Alignment.Center),
                                     )
                                 }
                             }
                         }
                     }
+                    // White rounded-square Friends speech-bubble button
                     IconButton(
                         onClick = { vm.setShowFriendsModal(true) },
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White)
-                            .border(2.dp, FragOutline, RoundedCornerShape(10.dp)),
+                        modifier = Modifier.testTag("friends_top_button"),
                     ) {
-                        Icon(Icons.Filled.Forum, contentDescription = "Friends", tint = FragBlueDeep, modifier = Modifier.size(20.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .shadow(3.dp, RoundedCornerShape(9.dp), ambientColor = FragHardShadow)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Brush.verticalGradient(listOf(Color.White, Color(0xFFE2E8F0))))
+                                .border(2.5.dp, FragOutline, RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Forum, contentDescription = "Friends", tint = Color(0xFF0284C7), modifier = Modifier.size(19.dp))
+                        }
                     }
                 }
 
-                // Top-Center: Arena Tier + Trophy Rewards Bar
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable { vm.setShowTrophyModal(true) },
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Brush.verticalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF0A193F))))
-                            .border(2.5.dp, FragOutline, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("ARENA", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 8.sp, color = FragSky, lineHeight = 9.sp)
-                        Text("${arena.second}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 18.sp, color = Color.White, lineHeight = 18.sp)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .offset(x = (-4).dp)
-                            .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
-                            .background(Color(0xFF0B2352))
-                            .border(2.5.dp, FragOutline, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
-                            .padding(horizontal = 12.dp, vertical = 3.dp),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "REWARDS",
-                                fontFamily = DisplayFont,
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 14.sp,
-                                color = FragAmber,
-                                lineHeight = 14.sp,
-                            )
-                            val pct = (state.profile.trophies.toFloat() / arena.third).coerceIn(0.1f, 1f)
-                            Box(
+                // TOP-CENTER: ARENA Tile + 5-Segment REWARDS Bar + Hanging Card + 1-2-3 Podium + Event Target
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // ARENA hexagon/rounded tile
+                            Column(
                                 modifier = Modifier
-                                    .width(88.dp)
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(FragOutline),
+                                    .heightIn(min = 42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Brush.verticalGradient(listOf(Color(0xFF1E3A8A), Color(0xFF0A193F))))
+                                    .border(2.5.dp, FragOutline, RoundedCornerShape(10.dp))
+                                    .clickable { vm.setShowTrophyModal(true) }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
                             ) {
-                                Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(pct).background(FragSky))
+                                Text("ARENA", fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, fontSize = 8.sp, color = Color(0xFFBAE6FD), lineHeight = 8.sp)
+                                Text("${arena.second}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 18.sp, color = Color.White, lineHeight = 18.sp)
                             }
-                        }
-                        if (readyTrophy > 0) {
+                            // Connected 5-segment REWARDS bar
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(FragCrimson),
+                                    .offset(x = (-4).dp)
+                                    .width(126.dp)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF0B2352))
+                                    .border(2.5.dp, FragOutline, RoundedCornerShape(4.dp))
+                                    .testTag("rewards_track_button")
+                                    .clickable { vm.setShowTrophyModal(true) }
+                                    .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 3.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    OutlinedFragText(
+                                        text = "REWARDS",
+                                        fontSize = 14.sp,
+                                        color = Color(0xFFFDE047),
+                                        strokeWidthPx = 4f,
+                                        fontStyle = FontStyle.Italic,
+                                    )
+                                    val pct = (state.profile.trophies.toFloat() / arena.third.coerceAtLeast(1) * 100f).coerceIn(0f, 100f)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().height(7.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        for (seg in 0 until 5) {
+                                            val filled = pct >= (seg + 1) * 18f
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(
+                                                        if (filled) Brush.verticalGradient(listOf(Color(0xFF7DD3FC), Color(0xFF3B82F6)))
+                                                        else Brush.verticalGradient(listOf(Color(0xFF071636), Color(0xFF071636)))
+                                                    )
+                                                    .border(1.dp, FragOutline, RoundedCornerShape(2.dp)),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (readyTrophy > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(FragCrimson)
+                                            .border(1.dp, FragOutline, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text("$readyTrophy", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 8.sp, color = Color.White)
+                                    }
+                                }
+                            }
+                            // 1-2-3 Leaderboard Podium button (Club)
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = (-8).dp)
+                                    .size(width = 38.dp, height = 38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Brush.verticalGradient(listOf(Color(0xFF7DD3FC), Color(0xFF2563EB))))
+                                    .border(2.5.dp, FragOutline, RoundedCornerShape(10.dp))
+                                    .testTag("podium_club_button")
+                                    .clickable { vm.setNavTab(LobbyNavTab.CLUB) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("$readyTrophy", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 9.sp, color = Color.White)
+                                PodiumGraphic(size = 24.dp)
+                            }
+                        }
+                    }
+
+                    // Circular Target Event badge next to Podium
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { vm.setShowGiftsModal(true) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.verticalGradient(listOf(FragSky, Color(0xFF1D4ED8))))
+                                    .border(2.dp, FragOutline, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                TargetBadgeGraphic(size = 21.dp)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .offset(y = (-4).dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(FragOutline)
+                                    .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                            ) {
+                                Text("3d 5h", fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, fontSize = 7.sp, color = Color.White)
                             }
                         }
                     }
                 }
 
-                // Top-Right: Coins + Gems + Settings
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    CurrencyBadge(state.profile.coins, FragAmber, Icons.Filled.MonetizationOn, onClick = { vm.setNavTab(LobbyNavTab.SHOP) })
-                    CurrencyBadge(state.profile.gems, FragFuchsia, Icons.Filled.Diamond, onClick = { vm.setNavTab(LobbyNavTab.SHOP) })
-                    IconButton(onClick = { vm.setShowSettings(true) }) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White, modifier = Modifier.size(22.dp))
+                // TOP-RIGHT: Green + · Gold Coins Pill · Purple Gems Pill · White Settings Gear
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Brush.verticalGradient(listOf(Color(0xFFBEF264), FragGreen)))
+                            .border(2.dp, FragOutline, RoundedCornerShape(7.dp))
+                            .clickable { vm.setNavTab(LobbyNavTab.SHOP) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("+", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 18.sp, color = FragOutline, lineHeight = 18.sp)
+                    }
+                    CompactCurrencyPill(
+                        amount = state.profile.coins,
+                        textColor = Color(0xFFFDE047),
+                        iconTint = FragAmber,
+                        icon = Icons.Filled.MonetizationOn,
+                        onClick = { vm.setNavTab(LobbyNavTab.SHOP) },
+                    )
+                    CompactCurrencyPill(
+                        amount = state.profile.gems,
+                        textColor = Color(0xFFF5D0FE),
+                        iconTint = FragFuchsia,
+                        icon = Icons.Filled.Diamond,
+                        onClick = { vm.setNavTab(LobbyNavTab.SHOP) },
+                    )
+                    IconButton(
+                        onClick = { vm.setShowSettings(true) },
+                        modifier = Modifier.testTag("settings_button"),
+                    ) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
                 }
             }
 
-            // ---------- CENTER AREA ----------
+            // ==================== CENTER AREA ====================
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                when (state.navTab) {
-                    LobbyNavTab.HOME -> {
-                        // Left vertical button stack
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .padding(vertical = 2.dp),
-                            verticalArrangement = Arrangement.spacedBy(0.dp),
-                        ) {
-                            FragIconPill("EVENTS", Icons.Filled.MilitaryTech, FragAmber, Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep)), onClick = { vm.setNavTab(LobbyNavTab.EVENTS) }, badge = "NEW", badgeColor = FragCrimson)
-                            FragIconPill("SHOP", Icons.Filled.ShoppingBag, Color.White, Brush.verticalGradient(listOf(Color(0xFFFEF08A), FragOrangeDeep)), onClick = { vm.setNavTab(LobbyNavTab.SHOP) }, badge = if (freeReady) "FREE" else null)
-                            FragIconPill("LOTTERY", Icons.Filled.Casino, FragOutline, Brush.verticalGradient(listOf(Color.White, Color(0xFFFDE68A))), onClick = { vm.setShowLotteryModal(true) }, badge = if (freeLottery) "1" else null, badgeColor = FragCrimson)
-                            FragIconPill("DECK", Icons.Filled.Style, Color.White, Brush.verticalGradient(listOf(FragSky, FragBlueDeep)), onClick = { vm.setNavTab(LobbyNavTab.DECK) })
-                            FragIconPill("CLUB", Icons.Filled.Shield, FragAmber, Brush.verticalGradient(listOf(FragSky, FragBlueDeep)), onClick = { vm.setNavTab(LobbyNavTab.CLUB) })
-                        }
+                AnimatedContent(
+                    targetState = state.navTab,
+                    transitionSpec = {
+                        (fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(170))) togetherWith
+                            (fadeOut(tween(110)) + scaleOut(targetScale = 0.98f, animationSpec = tween(110)))
+                    },
+                    label = "lobby_tab",
+                ) { tab ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when (tab) {
+                            LobbyNavTab.HOME -> {
+                                // LEFT VERTICAL NAV STACK (Exact 6 rows matching commit 76483f68!)
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .padding(vertical = 1.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    // 1. Events Medal Button + Featured Event Card
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = 44.dp, height = 36.dp)
+                                                .testTag("events_nav_button"),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .shadow(3.dp, RoundedCornerShape(10.dp), ambientColor = FragHardShadow)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Brush.verticalGradient(listOf(Color(0xFFFDE047), FragAmber, FragOrangeDeep)))
+                                                    .border(2.5.dp, FragOutline, RoundedCornerShape(10.dp))
+                                                    .clickable { vm.setNavTab(LobbyNavTab.EVENTS) },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(Icons.Filled.MilitaryTech, contentDescription = "Events", tint = Color.White, modifier = Modifier.size(22.dp))
+                                            }
+                                            PulsingBadge("NEW", FragCrimson, modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
+                                        }
+                                        // Featured Event Banner Card (3d 23h + Titan Portrait)
+                                        Row(
+                                            modifier = Modifier
+                                                .height(36.dp)
+                                                .width(78.dp)
+                                                .shadow(3.dp, RoundedCornerShape(10.dp), ambientColor = FragHardShadow)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Brush.horizontalGradient(listOf(Color(0xFFB45309), Color(0xFFF59E0B), Color(0xFFFDE047))))
+                                                .border(2.5.dp, FragOutline, RoundedCornerShape(10.dp))
+                                                .clickable { vm.setShowGiftsModal(true) }
+                                                .padding(start = 5.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            OutlinedFragText(text = "3d 23h", fontSize = 9.sp, strokeWidthPx = 3f)
+                                            Image(
+                                                painter = painterResource(titanHero.portraitRes),
+                                                contentDescription = "Featured Event",
+                                                contentScale = ContentScale.Crop,
+                                                alignment = Alignment.TopCenter,
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .border(1.dp, FragOutline.copy(alpha = 0.5f), RoundedCornerShape(6.dp)),
+                                            )
+                                        }
+                                    }
 
-                        // Right floating side badges (Gifts Hunt, Piggy Bank, 10-Hero Roster)
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SideCircleBadge(
-                                label = "GIFTS",
-                                icon = Icons.Filled.CardGiftcard,
-                                color = FragPink,
-                                badge = if (readyGifts > 0) "$readyGifts" else null,
-                                onClick = { vm.setShowGiftsModal(true) },
-                            )
-                            SideCircleBadge(
-                                label = if (piggyGems > 0) "+$piggyGems G" else "PIGGY",
-                                icon = Icons.Filled.Savings,
-                                color = FragFuchsia,
-                                onClick = { vm.setShowPiggyModal(true) },
-                            )
-                            SideCircleBadge(
-                                label = "HEROES",
-                                icon = Icons.Filled.Groups,
-                                color = FragSky,
-                                onClick = { vm.setNavTab(LobbyNavTab.HEROES) },
-                            )
-                        }
+                                    // 2. SHOP
+                                    RefNavButton(
+                                        label = "SHOP",
+                                        icon = Icons.Filled.ShoppingBag,
+                                        iconTint = Color(0xFFFDE047),
+                                        gradient = Brush.verticalGradient(listOf(Color(0xFFFEF08A), FragAmber, FragOrangeDeep)),
+                                        badge = if (freeReady) "FREE" else null,
+                                        badgeColor = FragGreen,
+                                        onClick = { vm.setNavTab(LobbyNavTab.SHOP) },
+                                    )
+                                    // 3. LOTTERY
+                                    RefNavButton(
+                                        label = "LOTTERY",
+                                        icon = Icons.Filled.Casino,
+                                        iconTint = Color(0xFFEA580C),
+                                        gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFFFFBEB), Color(0xFFFDE68A))),
+                                        badge = if (freeLottery) "1" else null,
+                                        badgeColor = FragCrimson,
+                                        onClick = { vm.setShowLotteryModal(true) },
+                                    )
+                                    // 4. DECK
+                                    RefNavButton(
+                                        label = "DECK",
+                                        icon = Icons.Filled.Style,
+                                        iconTint = Color.White,
+                                        gradient = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1D4ED8))),
+                                        onClick = { vm.setNavTab(LobbyNavTab.DECK) },
+                                    )
+                                    // 5. CLUB
+                                    RefNavButton(
+                                        label = "CLUB",
+                                        icon = Icons.Filled.Shield,
+                                        iconTint = Color(0xFFFDE047),
+                                        gradient = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1D4ED8))),
+                                        badge = if (clubChestReady) "!" else null,
+                                        badgeColor = FragCrimson,
+                                        onClick = { vm.setNavTab(LobbyNavTab.CLUB) },
+                                    )
+                                    // 6. FRIENDS (matching commit left stack!)
+                                    RefNavButton(
+                                        label = "FRIENDS",
+                                        icon = Icons.Filled.Groups,
+                                        iconTint = Color(0xFFBAE6FD),
+                                        gradient = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1D4ED8))),
+                                        onClick = { vm.setShowFriendsModal(true) },
+                                    )
+                                }
 
-                        // Hero cycle arrows around the central pedestal
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 14.dp)
-                                .widthIn(max = 310.dp)
-                                .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            IconButton(
-                                onClick = { vm.cycleHero(-1) },
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(FragOutline.copy(alpha = 0.72f))
-                                    .border(1.5.dp, FragSky.copy(alpha = 0.6f), CircleShape),
-                            ) {
-                                Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous Hero", tint = Color.White)
+                                // RIGHT FLOATING SIDE ICONS (Target Event · Piggy Bank · Heroes)
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .padding(end = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    // FRAG Target Event
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { vm.setShowGiftsModal(true) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            OutlinedFragText(text = "FRAG", fontSize = 11.sp, fontStyle = FontStyle.Italic, strokeWidthPx = 4f)
+                                            TargetBadgeGraphic(size = 32.dp, modifier = Modifier.offset(y = (-3).dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset(y = (-6).dp)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(FragOutline)
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            ) {
+                                                Text("3d 23h left", fontFamily = DisplayFont, fontWeight = FontWeight.ExtraBold, fontSize = 8.sp, color = Color.White)
+                                            }
+                                        }
+                                        if (readyGifts > 0) {
+                                            PulsingBadge("$readyGifts", FragEmerald, modifier = Modifier.align(Alignment.TopEnd))
+                                        }
+                                    }
+
+                                    // Piggy Gem Bank
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { vm.setShowPiggyModal(true) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            PiggyBankGraphic(size = 38.dp)
+                                            if (piggyGems > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .offset(y = (-5).dp)
+                                                        .clip(RoundedCornerShape(5.dp))
+                                                        .background(Color(0xFFC026D3))
+                                                        .border(1.5.dp, FragOutline, RoundedCornerShape(5.dp))
+                                                        .padding(horizontal = 5.dp, vertical = 0.5.dp),
+                                                ) {
+                                                    Text("+$piggyGems", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 9.sp, color = Color.White)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Heroes 3D Roster pill
+                                    Column(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(FragOutline.copy(alpha = 0.88f))
+                                            .border(2.dp, FragSky.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                            .testTag("heroes_nav_button")
+                                            .clickable { vm.setNavTab(LobbyNavTab.HEROES) }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Icon(Icons.Filled.AutoAwesome, contentDescription = "Heroes", tint = FragAmber, modifier = Modifier.size(16.dp))
+                                        Text("HEROES", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 8.sp, color = Color.White)
+                                    }
+                                }
+
+                                // Subtle Hero Cycle Arrows framing the 3D lead pedestal
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 12.dp)
+                                        .widthIn(max = 280.dp)
+                                        .fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    IconButton(
+                                        onClick = { vm.cycleHero(-1) },
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(FragOutline.copy(alpha = 0.60f))
+                                            .border(1.5.dp, FragSky.copy(alpha = 0.55f), CircleShape),
+                                    ) {
+                                        Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous Hero", tint = Color.White)
+                                    }
+                                    IconButton(
+                                        onClick = { vm.cycleHero(1) },
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(FragOutline.copy(alpha = 0.60f))
+                                            .border(1.5.dp, FragSky.copy(alpha = 0.55f), CircleShape),
+                                    ) {
+                                        Icon(Icons.Filled.ChevronRight, contentDescription = "Next Hero", tint = Color.White)
+                                    }
+                                }
                             }
-                            IconButton(
-                                onClick = { vm.cycleHero(1) },
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(FragOutline.copy(alpha = 0.72f))
-                                    .border(1.5.dp, FragSky.copy(alpha = 0.6f), CircleShape),
-                            ) {
-                                Icon(Icons.Filled.ChevronRight, contentDescription = "Next Hero", tint = Color.White)
-                            }
+
+                            LobbyNavTab.SHOP -> ShopPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
+                            LobbyNavTab.DECK -> DeckPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
+                            LobbyNavTab.HEROES -> HeroesPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
+                            LobbyNavTab.EVENTS -> EventsPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
+                            LobbyNavTab.CLUB -> ClubPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
+                            LobbyNavTab.PROFILE -> ProfilePanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
                         }
                     }
-
-                    LobbyNavTab.SHOP -> ShopPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
-                    LobbyNavTab.DECK -> DeckPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
-                    LobbyNavTab.HEROES -> HeroesPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
-                    LobbyNavTab.EVENTS -> EventsPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
-                    LobbyNavTab.CLUB -> ClubPanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
-                    LobbyNavTab.PROFILE -> ProfilePanel(state, vm) { vm.setNavTab(LobbyNavTab.HOME) }
                 }
             }
 
-            // ---------- BOTTOM BAR (HOME) ----------
+            // ==================== BOTTOM BAR (HOME — EXACT REFERENCE COMMIT) ====================
             if (state.navTab == LobbyNavTab.HOME) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    // Bottom-Left: FRAG PASS Banner Card
+                    // BOTTOM-LEFT: Sky-Blue FRAG PASS card with tilted overhanging yellow FRAG / PASS tag
                     Box(
                         modifier = Modifier
-                            .width(146.dp)
-                            .height(58.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Brush.horizontalGradient(listOf(Color(0xFFBAE6FD), FragSky)))
-                            .border(2.5.dp, FragOutline, RoundedCornerShape(14.dp))
-                            .clickable { vm.setShowMissions(true, "pass") }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .width(154.dp)
+                            .height(62.dp)
+                            .testTag("frag_pass_button")
+                            .clickable { vm.setShowMissions(true, "pass") },
                     ) {
-                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(Brush.verticalGradient(listOf(Color(0xFFFEF08A), FragAmberWarm)))
-                                        .border(1.5.dp, FragOutline, RoundedCornerShape(5.dp))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                ) {
-                                    Text("FRAG PASS", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 11.sp, color = FragOutline)
-                                }
-                                Text("T${1 + state.lobby.seasonXp / 250}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 13.sp, color = FragOutline)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .align(Alignment.BottomStart)
+                                .shadow(5.dp, RoundedCornerShape(14.dp), ambientColor = FragHardShadow)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFFE0F2FE), Color(0xFFBAE6FD), Color(0xFF38BDF8))))
+                                .border(3.dp, FragOutline, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
+                        ) {
+                            // Top-right Gem + Coin mini icons
+                            Row(
+                                modifier = Modifier.align(Alignment.TopEnd),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.Diamond, contentDescription = null, tint = Color(0xFFC026D3), modifier = Modifier.size(16.dp))
+                                Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = FragAmberWarm, modifier = Modifier.size(16.dp))
                             }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(14.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(FragOutline),
+                            // Bottom XP bar + square tier number box
+                            Row(
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(((state.lobby.seasonXp % 250) / 250f).coerceIn(0.15f, 1f))
-                                        .background(Brush.horizontalGradient(listOf(FragSky, FragCyan))),
-                                )
-                                Text("XP ${state.lobby.seasonXp}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 9.sp, color = Color.White, modifier = Modifier.align(Alignment.Center))
+                                        .weight(1f)
+                                        .height(16.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(FragOutline)
+                                        .border(1.5.dp, FragOutline, RoundedCornerShape(5.dp)),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(((state.lobby.seasonXp % 250) / 250f).coerceIn(0.15f, 1f))
+                                            .background(Brush.horizontalGradient(listOf(Color(0xFF38BDF8), Color(0xFF67E8F9)))),
+                                    )
+                                    OutlinedFragText(
+                                        text = "XP",
+                                        fontSize = 9.sp,
+                                        strokeWidthPx = 3f,
+                                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 5.dp),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(FragOutline)
+                                        .border(1.5.dp, Color(0xFF64748B), RoundedCornerShape(5.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "${1 + state.lobby.seasonXp / 250}",
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 11.sp,
+                                        color = Color.White,
+                                    )
+                                }
                             }
                         }
+                        // Tilted overhanging yellow FRAG / PASS badge
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = 2.dp, y = (-2).dp)
+                                .rotate(-4f)
+                                .shadow(2.dp, RoundedCornerShape(6.dp), ambientColor = FragHardShadow)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFFFEF08A), FragAmberWarm)))
+                                .border(2.dp, FragOutline, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text("FRAG", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 10.sp, color = FragOutline, lineHeight = 9.sp)
+                            Text("PASS", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 9.sp, color = FragOutline, lineHeight = 8.sp)
+                        }
                         if (readyMissions + readySeason > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(FragCrimson),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("${readyMissions + readySeason}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 10.sp, color = Color.White)
-                            }
+                            PulsingBadge(
+                                text = "${readyMissions + readySeason}",
+                                color = FragCrimson,
+                                modifier = Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = 2.dp),
+                            )
                         }
                     }
 
-                    // Bottom-Center: 4 Live Chest Slots
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                    // BOTTOM-CENTER: 4 Floating Purple Arena Chests + Dark Locked Silhouettes
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        modifier = Modifier.padding(bottom = 1.dp),
+                    ) {
                         state.lobby.chestSlots.forEachIndexed { i, slot ->
                             if (slot == null) {
                                 Box(
-                                    modifier = Modifier
-                                        .size(width = 58.dp, height = 56.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(FragOutline.copy(alpha = 0.6f))
-                                        .border(1.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
-                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.width(50.dp).height(50.dp),
+                                    contentAlignment = Alignment.BottomCenter,
                                 ) {
-                                    Icon(Icons.Filled.Inventory2, contentDescription = "Empty Chest Slot", tint = Color(0xFF475569), modifier = Modifier.size(20.dp))
+                                    LockedChestSilhouetteGraphic(width = 44.dp, height = 36.dp)
                                 }
                             } else {
                                 val endsAt = slot.unlockEndsAtMs
                                 val isReady = endsAt != null && endsAt <= state.nowMs
                                 val isUnlocking = endsAt != null && endsAt > state.nowMs
                                 val secsLeft = if (isUnlocking && endsAt != null) (endsAt - state.nowMs) / 1000L else 0L
+                                val topLabel = when {
+                                    isReady -> "OPEN!"
+                                    isUnlocking -> formatCountdown(secsLeft)
+                                    else -> "${(slot.unlockDurationSec / 60f).toInt().coerceAtLeast(1)}m"
+                                }
+                                val botLabel = if (isReady) "READY" else "ARENA ${arena.second}"
                                 Column(
                                     modifier = Modifier
-                                        .size(width = 62.dp, height = 58.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            when {
-                                                isReady -> Brush.verticalGradient(listOf(FragAmberWarm, Color(0xFF9A3412)))
-                                                isUnlocking -> Brush.verticalGradient(listOf(Color(0xFF0C4A6E), FragOutline))
-                                                else -> Brush.verticalGradient(listOf(FragSlateCard, FragOutline))
-                                            }
-                                        )
-                                        .border(2.dp, if (isReady) FragAmber else if (isUnlocking) FragSky else FragOutline, RoundedCornerShape(12.dp))
+                                        .width(58.dp)
+                                        .minimumInteractiveComponentSize()
                                         .clickable {
                                             when {
                                                 isReady -> vm.openReadyChest(i)
@@ -413,174 +737,285 @@ fun FraggoLobbyScreen(
                                                 !anyUnlocking -> vm.startChestUnlock(i)
                                                 else -> vm.gemOpenChest(i)
                                             }
-                                        }
-                                        .padding(3.dp),
+                                        },
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.SpaceBetween,
+                                    verticalArrangement = Arrangement.Bottom,
                                 ) {
-                                    ChestGraphic(slot.tier, size = 30.dp)
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(if (isReady) FragEmerald else if (isUnlocking) Color(0xFF0284C7) else FragAmber),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = when {
-                                                isReady -> "OPEN!"
-                                                isUnlocking -> formatCountdown(secsLeft)
-                                                anyUnlocking -> "${slot.tier.gemSkipCost}G"
-                                                else -> "UNLOCK"
-                                            },
-                                            fontFamily = DisplayFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 9.sp,
-                                            color = FragOutline,
-                                            maxLines = 1,
-                                        )
-                                    }
+                                    OutlinedFragText(
+                                        text = topLabel,
+                                        fontSize = 10.sp,
+                                        color = if (isReady) Color(0xFF86EFAC) else Color.White,
+                                        strokeWidthPx = 3.5f,
+                                    )
+                                    ArenaChestPurpleGraphic(isReady = isReady, width = 50.dp, height = 40.dp)
+                                    OutlinedFragText(
+                                        text = botLabel,
+                                        fontSize = 9.sp,
+                                        strokeWidthPx = 3.5f,
+                                    )
                                 }
                             }
                         }
                     }
 
-                    // Bottom-Right: Mode Switcher + Big Golden PLAY Button
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            MatchMode.entries.forEach { mode ->
-                                val active = state.selectedMode == mode
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(if (active) FragSky else FragOutline.copy(alpha = 0.85f))
-                                        .border(1.5.dp, if (active) Color.White else Color(0xFF334155), RoundedCornerShape(7.dp))
-                                        .clickable {
-                                            if (mode == MatchMode.DUEL_1V1) {
-                                                vm.setShowDuelModal(true)
-                                            } else {
-                                                vm.setSelectedMode(mode)
-                                            }
-                                        }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = when (mode) {
-                                            MatchMode.CLASSIC -> "4v4"
-                                            MatchMode.SUDDEN_DEATH -> "2x"
-                                            MatchMode.DUEL_1V1 -> "1v1"
-                                            MatchMode.PRACTICE -> "BOT"
-                                        },
-                                        fontFamily = DisplayFont,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 10.sp,
-                                        color = if (active) FragOutline else Color(0xFFCBD5E1),
-                                    )
-                                }
-                            }
-                        }
+                    // BOTTOM-RIGHT: Compact Blue GAME MODES Button + Giant Yellow PLAY Button
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        val haptic = LocalHapticFeedback.current
+                        // Blue GAME MODES button (matching reference screenshot!)
                         Box(
                             modifier = Modifier
-                                .width(152.dp)
-                                .height(50.dp)
-                                .shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = FragAmberWarm)
+                                .width(68.dp)
+                                .height(58.dp)
+                                .shadow(5.dp, RoundedCornerShape(14.dp), ambientColor = FragHardShadow)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Brush.verticalGradient(listOf(Color(0xFFFEF08A), FragAmber, FragOrangeDeep)))
+                                .background(Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1E3A8A))))
                                 .border(3.dp, FragOutline, RoundedCornerShape(14.dp))
-                                .clickable { vm.startMatch() },
+                                .testTag("game_modes_button")
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    vm.setShowGameModesModal(true)
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color(0xFF4D2A00), modifier = Modifier.size(28.dp))
-                                Text(
-                                    text = "PLAY",
-                                    fontFamily = DisplayFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontStyle = FontStyle.Italic,
-                                    fontSize = 28.sp,
-                                    color = Color(0xFF4D2A00),
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(18.dp)
+                                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent))),
+                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Filled.SportsKabaddi, contentDescription = "Game Modes", tint = FragAmber, modifier = Modifier.size(26.dp))
+                                OutlinedFragText(text = "GAME MODES", fontSize = 8.sp, strokeWidthPx = 3f)
                             }
+                        }
+
+                        // Giant Golden PLAY Button (white text + #4D2A00 stroke matching commit!)
+                        val playInteraction = remember { MutableInteractionSource() }
+                        val playPressed by playInteraction.collectIsPressedAsState()
+                        val playBreath by rememberInfiniteTransition(label = "play_breath").animateFloat(
+                            initialValue = 1f,
+                            targetValue = 1.04f,
+                            animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                            label = "play_b",
+                        )
+                        val playScale by animateFloatAsState(
+                            targetValue = if (playPressed) 0.93f else playBreath,
+                            animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "play_s",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    scaleX = playScale
+                                    scaleY = playScale
+                                }
+                                .width(156.dp)
+                                .height(58.dp)
+                                .shadow(10.dp, RoundedCornerShape(16.dp), ambientColor = FragAmberWarm, spotColor = FragHardShadow)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFFFEF08A), Color(0xFFFACC15), Color(0xFFF59E0B))))
+                                .border(3.5.dp, FragOutline, RoundedCornerShape(16.dp))
+                                .shimmerSheen(enabled = true, durationMs = 2000, delayMs = 900, alpha = 0.42f)
+                                .testTag("play_button")
+                                .clickable(interactionSource = playInteraction, indication = null) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.startMatch()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            // Top white glossy inner highlight
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(20.dp)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.65f), Color.Transparent))),
+                            )
+                            // #B45309 bottom bevel
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .background(Color(0xFFB45309)),
+                            )
+                            OutlinedFragText(
+                                text = "PLAY",
+                                fontSize = 36.sp,
+                                color = Color.White,
+                                strokeColor = FragPlayStroke,
+                                strokeWidthPx = 9f,
+                                letterSpacing = 1.6.sp,
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Toast notification
-        state.toast?.let { toast ->
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(FragOutline)
-                    .border(2.5.dp, FragAmber, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = toast.text.uppercase(),
-                    fontFamily = DisplayFont,
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 14.sp,
-                    color = FragAmber,
-                )
+        // Animated Toast Notification
+        AnimatedVisibility(
+            visible = state.toast != null,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(tween(140)),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 56.dp),
+        ) {
+            state.toast?.let { toast ->
+                Row(
+                    modifier = Modifier
+                        .shadow(8.dp, RoundedCornerShape(12.dp), ambientColor = FragAmber)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(FragOutline)
+                        .border(2.5.dp, FragAmber, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = FragAmber, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = toast.text.uppercase(),
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 14.sp,
+                        color = FragAmber,
+                    )
+                }
             }
         }
 
-        // All modals
+        // All modals (Chest Reveal, Missions/Pass, Trophy Road, Gifts Hunt, Lottery, Friends+1v1, Piggy, Game Modes, Codes, Settings, Hero Inspector)
         LobbyModalsHost(state, vm)
     }
 }
 
 @Composable
-private fun SideCircleBadge(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    color: Color,
-    badge: String? = null,
+private fun CompactCurrencyPill(
+    amount: Int,
+    textColor: Color,
+    iconTint: Color,
+    icon: ImageVector,
     onClick: () -> Unit,
 ) {
-    Box(
+    Row(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick),
+            .clickable { onClick() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(FragOutline.copy(alpha = 0.94f))
+                .border(2.dp, FragOutline, RoundedCornerShape(8.dp))
+                .padding(start = 7.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = amount.toString(),
+                fontFamily = DisplayFont,
+                fontWeight = FontWeight.Black,
+                fontSize = 13.sp,
+                color = textColor,
+                maxLines = 1,
+            )
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun RefNavButton(
+    label: String,
+    icon: ImageVector,
+    iconTint: Color,
+    gradient: Brush,
+    onClick: () -> Unit,
+    badge: String? = null,
+    badgeColor: Color = FragGreen,
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "ref_nav_s",
+    )
+
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .width(126.dp)
+            .height(35.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .shadow(3.dp, RoundedCornerShape(10.dp), ambientColor = FragHardShadow)
+                .clip(RoundedCornerShape(10.dp))
+                .background(gradient)
+                .border(2.5.dp, FragOutline, RoundedCornerShape(10.dp))
+                .clickable(interactionSource = interactionSource, indication = null) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            // Glossy top bevel
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(color, FragOutline)))
-                    .border(2.5.dp, FragOutline, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(21.dp))
-            }
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(13.dp)
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), Color.Transparent))),
+            )
+            // Grounding bottom dark bevel
             Box(
                 modifier = Modifier
-                    .offset(y = (-5).dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(FragOutline)
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.Black.copy(alpha = 0.25f)),
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(label, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 9.sp, color = Color.White)
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                OutlinedFragText(
+                    text = label,
+                    fontSize = 14.sp,
+                    fontStyle = FontStyle.Italic,
+                    strokeWidthPx = 4f,
+                    letterSpacing = 0.6.sp,
+                )
             }
         }
         if (badge != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(FragEmerald)
-                    .border(1.5.dp, FragOutline, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(badge, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 9.sp, color = FragOutline)
-            }
+            PulsingBadge(
+                text = badge,
+                color = badgeColor,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp),
+            )
         }
     }
 }

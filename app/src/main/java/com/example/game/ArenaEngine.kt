@@ -97,6 +97,19 @@ class ArenaWave(
     val maxLife: Float,
 )
 
+class ArenaSpark(
+    var x: Float,
+    var y: Float,
+    var z: Float,
+    var vx: Float,
+    var vy: Float,
+    var vz: Float,
+    val colorHex: Long,
+    var life: Float,
+    val maxLife: Float,
+    val size: Float = 0.22f,
+)
+
 data class KillFeedEntry(
     val id: Long,
     val killerName: String,
@@ -167,9 +180,11 @@ data class MatchHudSnapshot(
     val ammo: Int,
     val maxAmmo: Int,
     val reloading: Boolean,
+    val reloadProgress: Float,
     val abilityReadyPct: Float,
     val ultimatePct: Float,
     val ultimateActive: Boolean,
+    val overcharged: Boolean,
     val targetLocked: Boolean,
     val scopeType: String,
     val isAiming: Boolean,
@@ -177,6 +192,8 @@ data class MatchHudSnapshot(
     val bannerText: String,
     val bannerSub: String,
     val bannerColorHex: Long,
+    val multiKillStreak: Int,
+    val screenShake: Float,
     val hitIndicatorAngle: Float?,
     val hitIndicatorAlpha: Float,
     val squad: List<SquadHudSlot>,
@@ -184,6 +201,8 @@ data class MatchHudSnapshot(
     val redBunkersAlive: List<Boolean>,
     val blueCoreAlive: Boolean,
     val redCoreAlive: Boolean,
+    val blueCoreHpFrac: Float,
+    val redCoreHpFrac: Float,
     val killFeed: List<KillFeedEntry>,
     val radarBlips: List<RadarBlip>,
     val scoreboard: List<ScoreboardEntry>,
@@ -211,6 +230,7 @@ class ArenaEngine(
     val projectiles = mutableListOf<ArenaProjectile>()
     val tracers = mutableListOf<ArenaTracer>()
     val waves = mutableListOf<ArenaWave>()
+    val sparks = mutableListOf<ArenaSpark>()
     val killFeed = mutableListOf<KillFeedEntry>()
     val popups = mutableListOf<FloatingDamage>()
 
@@ -235,6 +255,9 @@ class ArenaEngine(
     var sensitivity = 1.0f
     var cameraPitch = 0f
     var shotKick = 0f
+    var screenShake = 0f
+    var walkBobPhase = 0f
+    private var hitstopTimer = 0f
     var renderTick = 0L
 
     // Feedback state
@@ -336,7 +359,7 @@ class ArenaEngine(
         val u = playerUnit
         if (inputFrozen || finished || !u.alive || u.reloadTimer > 0f || u.ammo >= u.hero.magSize) return
         u.reloadTimer = u.hero.reloadTime
-        audio.playUiClick()
+        audio.playReload()
     }
 
     fun triggerAbility() {
@@ -404,10 +427,43 @@ class ArenaEngine(
         setBanner(target.hero.name, "SQUAD SWITCH", target.hero.accentColor, 1.0f)
     }
 
+    fun addShake(amount: Float) {
+        screenShake = (screenShake + amount).coerceAtMost(1.25f)
+    }
+
+    private fun spawnBurst(x: Float, y: Float, z: Float, colorHex: Long, count: Int, speed: Float = 8f, size: Float = 0.20f) {
+        repeat(count) {
+            val ang = Random.nextFloat() * 2f * PI.toFloat()
+            val spd = (0.35f + Random.nextFloat() * 0.65f) * speed
+            sparks.add(
+                ArenaSpark(
+                    x = x,
+                    y = y,
+                    z = z,
+                    vx = cos(ang) * spd,
+                    vy = 2.5f + Random.nextFloat() * 6.5f,
+                    vz = sin(ang) * spd,
+                    colorHex = colorHex,
+                    life = 0.35f + Random.nextFloat() * 0.25f,
+                    maxLife = 0.60f,
+                    size = size,
+                )
+            )
+        }
+        while (sparks.size > 72) sparks.removeAt(0)
+    }
+
     fun step(dtRaw: Float) {
         if (finished) return
         val dt = dtRaw.coerceIn(0.001f, 0.05f)
         renderTick++
+
+        // Hitstop micro-freeze for crisp KO & explosion impact feel
+        if (hitstopTimer > 0f) {
+            hitstopTimer = (hitstopTimer - dt).coerceAtLeast(0f)
+            screenShake = (screenShake - dt * 1.4f).coerceAtLeast(0f)
+            return
+        }
 
         if (bannerTimer > 0f) {
             bannerTimer -= dt
@@ -420,8 +476,13 @@ class ArenaEngine(
             multiKillTimer -= dt
             if (multiKillTimer <= 0f) multiKillStreak = 0
         }
-        shotKick = (shotKick - dt * 6f).coerceAtLeast(0f)
-        hitIndicatorAlpha = (hitIndicatorAlpha - dt * 1.4f).coerceAtLeast(0f)
+        shotKick = (shotKick - dt * 6.5f).coerceAtLeast(0f)
+        screenShake = (screenShake - dt * 3.8f).coerceAtLeast(0f)
+        hitIndicatorAlpha = (hitIndicatorAlpha - dt * 1.35f).coerceAtLeast(0f)
+        val moveMag = hypot(moveX, moveY).coerceIn(0f, 1f)
+        if (moveMag > 0.08f && playerUnit.y <= 0.1f) {
+            walkBobPhase += dt * (8.5f + moveMag * 3.5f)
+        }
 
         if (!inputFrozen) {
             timeRemaining -= dt
@@ -559,10 +620,27 @@ class ArenaEngine(
             if (hit) projIter.remove()
         }
 
-        // Visuals decay
+        // Visuals decay + 3D spark physics
         tracers.removeAll { it.life -= dt; it.life <= 0f }
         waves.removeAll { it.life -= dt; it.life <= 0f }
         popups.removeAll { it.life -= dt; it.life <= 0f }
+        val sparkIt = sparks.iterator()
+        while (sparkIt.hasNext()) {
+            val sp = sparkIt.next()
+            sp.life -= dt
+            if (sp.life <= 0f) {
+                sparkIt.remove()
+                continue
+            }
+            sp.x += sp.vx * dt
+            sp.y += sp.vy * dt
+            sp.z += sp.vz * dt
+            sp.vy -= 18f * dt
+            if (sp.y < 0.08f) {
+                sp.y = 0.08f
+                sp.vy = -sp.vy * 0.3f
+            }
+        }
     }
 
     private fun updatePlayerControl(u: ArenaUnit, dt: Float) {
@@ -655,11 +733,11 @@ class ArenaEngine(
         u.ammo--
         u.muzzleFlash = 1f
         if (u.isPlayer) {
-            shotKick = (shotKick + 0.65f).coerceAtMost(1f)
-            audio.playShoot(
-                isSniper = u.hero.role == HeroRoleClass.SNIPER,
-                isHeavy = u.hero.role == HeroRoleClass.TANK,
-            )
+            val isSniper = u.hero.role == HeroRoleClass.SNIPER
+            val isHeavy = u.hero.role == HeroRoleClass.TANK
+            shotKick = (shotKick + if (isSniper) 0.95f else if (isHeavy) 0.8f else 0.58f).coerceAtMost(1f)
+            addShake(if (isSniper) 0.34f else if (isHeavy) 0.28f else 0.14f)
+            audio.playShoot(isSniper = isSniper, isHeavy = isHeavy)
         }
 
         val spread = u.hero.spread * (if (u.isPlayer && isAiming) 0.25f else 1f)
@@ -821,8 +899,10 @@ class ArenaEngine(
             )
             if (popups.size > 12) popups.removeAt(0)
         }
+        spawnBurst(victim.x, victim.y + 1.4f, victim.z, if (crit) 0xFFFACC15L else victim.hero.accentColor, if (crit) 7 else 4, speed = 6.5f, size = 0.16f)
         if (victim.isPlayer) {
             hurtFlashId = nextEventId++
+            addShake(0.32f)
             val angToAtk = atan2(attacker.x - victim.x, -(attacker.z - victim.z)) - victim.yaw
             hitIndicatorAngle = angToAtk
             hitIndicatorAlpha = 1f
@@ -835,6 +915,8 @@ class ArenaEngine(
             victim.respawnTimer = if (isDuel) 2.5f else 5.0f
             attacker.kills++
             attacker.ultimateCharge = (attacker.ultimateCharge + 0.18f).coerceAtMost(1f)
+            spawnBurst(victim.x, victim.y + 1.5f, victim.z, if (victim.team == Team.BLUE) 0xFF38BDF8L else 0xFFFB7185L, 14, speed = 10.5f, size = 0.26f)
+            waves.add(ArenaWave(victim.x, victim.z, if (victim.team == Team.BLUE) 0xFF38BDF8L else 0xFFFB7185L, 6.2f, 0.36f, 0.36f))
             if (attacker.team == Team.BLUE) {
                 blueKills++
                 blueScore += FraggoData.SCORE_ELIM
@@ -846,15 +928,17 @@ class ArenaEngine(
 
             if (attacker.isPlayer) {
                 audio.playElim()
+                hitstopTimer = 0.042f
+                addShake(0.55f)
                 multiKillStreak++
-                multiKillTimer = 4.2f
+                multiKillTimer = 4.6f
                 val title = when (multiKillStreak) {
                     1 -> "ELIMINATED!"
                     2 -> "DOUBLE KO!"
                     3 -> "TRIPLE KO!"
                     else -> "RAMPAGE!"
                 }
-                setBanner(title, victim.hero.name, if (multiKillStreak >= 2) 0xFFFACC15L else 0xFF38BDF8L, 1.35f)
+                setBanner(title, victim.hero.name, if (multiKillStreak >= 2) 0xFFFACC15L else 0xFF38BDF8L, 1.45f)
             }
 
             if (isDuel) {
@@ -880,7 +964,10 @@ class ArenaEngine(
             st.hp = 0
             st.alive = false
             waves.add(ArenaWave(st.x, st.z, if (st.team == Team.BLUE) 0xFF38BDF8L else 0xFFFB7185L, 12f, 0.65f, 0.65f))
+            spawnBurst(st.x, 2.2f, st.z, if (st.team == Team.BLUE) 0xFF38BDF8L else 0xFFFB7185L, 18, speed = 12f, size = 0.30f)
             audio.playExplosion()
+            addShake(0.95f)
+            hitstopTimer = 0.055f
             val pts = if (st.kind == "core") FraggoData.SCORE_CORE else FraggoData.SCORE_BUNKER
             if (attacker.team == Team.BLUE) {
                 blueScore += pts
@@ -964,6 +1051,7 @@ class ArenaEngine(
     private fun finishMatch(victory: Boolean) {
         if (finished) return
         finished = true
+        if (victory) audio.playVictory() else audio.playDefeat()
         val totalKills = units.filter { it.team == Team.BLUE }.sumOf { it.kills }
         val totalDmg = units.filter { it.team == Team.BLUE }.sumOf { it.damageDealt }
         val rewardCoins = if (victory) 160 + totalKills * 18 else 70 + totalKills * 10
@@ -1009,6 +1097,8 @@ class ArenaEngine(
         val squadSlots = units.filter { it.team == Team.BLUE }.mapIndexed { idx, s ->
             SquadHudSlot(s.id, s.hero.id, s.hero.name, s.level, s.hp, s.maxHp, s.alive, ceil(s.respawnTimer).toInt(), s.isPlayer, idx + 1)
         }
+        val blueCore = structures.firstOrNull { it.team == Team.BLUE && it.kind == "core" }
+        val redCore = structures.firstOrNull { it.team == Team.RED && it.kind == "core" }
         return MatchHudSnapshot(
             timeRemaining = timeRemaining,
             blueScore = blueScore,
@@ -1025,9 +1115,11 @@ class ArenaEngine(
             ammo = u.ammo,
             maxAmmo = u.hero.magSize,
             reloading = u.reloadTimer > 0f,
+            reloadProgress = if (u.reloadTimer > 0f) (1f - u.reloadTimer / u.hero.reloadTime.coerceAtLeast(0.1f)).coerceIn(0f, 1f) else 1f,
             abilityReadyPct = (1f - (u.abilityCooldown / u.hero.abilityCooldown)).coerceIn(0f, 1f),
             ultimatePct = u.ultimateCharge.coerceIn(0f, 1f),
             ultimateActive = u.ultimateActiveTimer > 0f,
+            overcharged = u.overchargeTimer > 0f,
             targetLocked = targetLocked,
             scopeType = u.hero.scopeType,
             isAiming = isAiming,
@@ -1035,13 +1127,17 @@ class ArenaEngine(
             bannerText = bannerText,
             bannerSub = bannerSub,
             bannerColorHex = bannerColorHex,
+            multiKillStreak = multiKillStreak,
+            screenShake = screenShake,
             hitIndicatorAngle = hitIndicatorAngle,
             hitIndicatorAlpha = hitIndicatorAlpha,
             squad = squadSlots,
             blueBunkersAlive = structures.filter { it.team == Team.BLUE && it.kind == "bunker" }.map { it.alive },
             redBunkersAlive = structures.filter { it.team == Team.RED && it.kind == "bunker" }.map { it.alive },
-            blueCoreAlive = structures.firstOrNull { it.team == Team.BLUE && it.kind == "core" }?.alive ?: false,
-            redCoreAlive = structures.firstOrNull { it.team == Team.RED && it.kind == "core" }?.alive ?: false,
+            blueCoreAlive = blueCore?.alive ?: false,
+            redCoreAlive = redCore?.alive ?: false,
+            blueCoreHpFrac = if (blueCore != null && blueCore.alive) (blueCore.hp.toFloat() / blueCore.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f) else 0f,
+            redCoreHpFrac = if (redCore != null && redCore.alive) (redCore.hp.toFloat() / redCore.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f) else 0f,
             killFeed = killFeed.toList(),
             radarBlips = radar,
             scoreboard = sb,

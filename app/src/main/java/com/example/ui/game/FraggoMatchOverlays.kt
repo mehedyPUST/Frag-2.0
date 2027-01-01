@@ -61,9 +61,15 @@ fun TacticalRadar(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
+            // Subtle tactical radar grid
+            for (g in 1..3) {
+                val gy = h * (g / 4f)
+                drawLine(FragSky.copy(alpha = 0.14f), Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
+            }
+            drawLine(FragSky.copy(alpha = 0.14f), Offset(w * 0.5f, 0f), Offset(w * 0.5f, h), strokeWidth = 1f)
             // Centerline
             drawLine(
-                color = FragAmber.copy(alpha = 0.35f),
+                color = FragAmber.copy(alpha = 0.45f),
                 start = Offset(0f, h * 0.5f),
                 end = Offset(w, h * 0.5f),
                 strokeWidth = 1.5f,
@@ -341,26 +347,44 @@ fun PauseOverlay(
 @Composable
 fun MatchResultOverlay(
     result: ArenaMatchResult,
+    mvpHeroId: String = "longshot",
     onPlayAgain: () -> Unit,
     onLobby: () -> Unit,
 ) {
     val accent = if (result.victory) FragAmber else FragRose
+    val hero = FraggoData.heroById(mvpHeroId)
+    val grade = when {
+        result.victory && result.playerKills >= 6 -> "S+"
+        result.victory && result.playerKills >= 4 -> "S"
+        result.victory -> "A"
+        result.playerKills >= 3 -> "B"
+        else -> "C"
+    }
+    val gradeColor = when (grade) {
+        "S+" -> FragAmber
+        "S" -> FragCyan
+        "A" -> FragEmerald
+        "B" -> FragSky
+        else -> Color(0xFF94A3B8)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xD8020617))
+            .background(Color(0xDE020617))
             .padding(16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 540.dp)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
                 .background(
                     Brush.verticalGradient(
                         listOf(
                             if (result.victory) Color(0xFF172554) else Color(0xFF450A0A),
+                            FragNavyDeep,
                             FragOutline,
                         )
                     )
@@ -370,21 +394,71 @@ fun MatchResultOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(
-                    imageVector = if (result.victory) Icons.Filled.EmojiEvents else Icons.Filled.Shield,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(32.dp),
-                )
-                Text(
-                    text = if (result.victory) "VICTORY!" else "DEFEAT",
-                    fontFamily = DisplayFont,
-                    fontWeight = FontWeight.Black,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 36.sp,
-                    color = accent,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box {
+                        Image(
+                            painter = painterResource(hero.portraitRes),
+                            contentDescription = hero.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(2.5.dp, accent, RoundedCornerShape(14.dp)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(accent)
+                                .padding(horizontal = 4.dp),
+                        ) {
+                            Text("MVP", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 8.sp, color = FragOutline)
+                        }
+                    }
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(
+                                imageVector = if (result.victory) Icons.Filled.EmojiEvents else Icons.Filled.Shield,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(28.dp),
+                            )
+                            Text(
+                                text = if (result.victory) "VICTORY!" else "DEFEAT",
+                                fontFamily = DisplayFont,
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = 34.sp,
+                                color = accent,
+                                lineHeight = 32.sp,
+                            )
+                        }
+                        Text(
+                            text = "${hero.name.uppercase()} · ${result.blueScore} – ${result.redScore}",
+                            fontFamily = BodyFont,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = Color(0xFFCBD5E1),
+                        )
+                    }
+                }
+                // Combat Grade Badge
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(FragOutline)
+                        .border(2.5.dp, gradeColor, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("GRADE", fontFamily = DisplayFont, fontWeight = FontWeight.Bold, fontSize = 9.sp, color = Color(0xFF94A3B8), lineHeight = 9.sp)
+                    Text(grade, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 26.sp, color = gradeColor, lineHeight = 26.sp)
+                }
             }
 
             // Stats Strip
@@ -403,8 +477,8 @@ fun MatchResultOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(FragOutline.copy(alpha = 0.85f))
-                    .border(1.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    .background(FragOutline.copy(alpha = 0.88f))
+                    .border(1.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
@@ -417,7 +491,7 @@ fun MatchResultOverlay(
                 RewardBadge("+${result.giftsEarned}", "GIFTS", FragPink)
                 result.chestEarned?.let { tier ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        ChestGraphic(tier, size = 30.dp)
+                        ChestGraphic(tier, size = 32.dp)
                         Text(tier.title.uppercase(), fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 8.sp, color = FragAmber)
                     }
                 }

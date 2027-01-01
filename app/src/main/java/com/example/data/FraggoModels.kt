@@ -333,7 +333,7 @@ object FraggoData {
             maxHp = 370, speed = 10.9f, fireRate = 1.55f, damage = 68, spread = 0.004f,
             range = 128f, magSize = 6, reloadTime = 1.4f, abilityCooldown = 5.8f,
             projectileSpeed = 0f, splashRadius = 0f,
-            primaryColor = 0xFF136BF0, secondaryColor = 0xFF0F172A, accentColor = 0xFF38BDF8,
+            primaryColor = 0xFF0D72FF, secondaryColor = 0xFF1F2533, accentColor = 0xFFFACC15,
             gradFrom = 0xFF2563EB, gradTo = 0xFF0C4A6E,
             portraitRes = R.drawable.hero_longshot, artRes = R.drawable.hero_longshot_art,
             scopeType = "scope",

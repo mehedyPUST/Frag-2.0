@@ -232,16 +232,17 @@ class FragGLShader {
                 vec3 fillDir = normalize(vec3(-0.65, 0.42, -0.45));
                 float fill = max(dot(n, fillDir), 0.0) * 0.34;
 
-                // Soft satin specular highlight (natural skin oil / fabric sheen)
-                float spec = pow(max(dot(n, h), 0.0), 20.0) * 0.24;
+                // Satin diffuse sheen + crisp clearcoat specular highlight
+                float spec = pow(max(dot(n, h), 0.0), 28.0) * 0.30;
+                float clearcoat = pow(max(dot(n, h), 0.0), 72.0) * 0.22;
 
                 // Subtle rim light for clean 3D silhouette
-                float rim = pow(1.0 - max(dot(n, v), 0.0), 3.2) * 0.30;
+                float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.34;
 
-                vec3 lit = baseCol * (ambient + ndl * 0.84 + fill * vec3(0.55, 0.74, 1.0))
+                vec3 lit = baseCol * (ambient + ndl * 0.86 + fill * vec3(0.55, 0.74, 1.0))
                          + baseCol * sssTint
-                         + vec3(1.0, 0.96, 0.90) * spec
-                         + vec3(0.36, 0.76, 1.0) * rim;
+                         + vec3(1.0, 0.97, 0.92) * (spec + clearcoat)
+                         + vec3(0.40, 0.78, 1.0) * rim;
 
                 vec3 col = mix(lit, baseCol * 1.18, vEmissive);
                 col = mix(col, vec3(1.0, 1.0, 1.0), clamp(uFlash, 0.0, 1.0));

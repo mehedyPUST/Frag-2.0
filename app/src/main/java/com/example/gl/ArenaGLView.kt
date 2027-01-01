@@ -19,12 +19,14 @@ import kotlin.math.*
 data class GLUnitSnap(
     val id: String,
     val heroId: String,
+    val heroName: String,
     val team: Team,
     val isPlayer: Boolean,
     val x: Float,
     val y: Float,
     val z: Float,
     val yawRad: Float,
+    val hpFrac: Float,
     val muzzleFlash: Float,
     val hurtFlash: Float,
     val skinTintHex: Long?,
@@ -46,6 +48,18 @@ data class GLTurretSnap(val x: Float, val z: Float, val team: Team, val colorHex
 data class GLProjSnap(val x: Float, val z: Float, val colorHex: Long)
 data class GLTracerSnap(val x1: Float, val z1: Float, val x2: Float, val z2: Float, val colorHex: Long, val alpha: Float, val width: Float)
 data class GLWaveSnap(val x: Float, val z: Float, val colorHex: Long, val radius: Float, val alpha: Float)
+data class GLSparkSnap(val x: Float, val y: Float, val z: Float, val colorHex: Long, val size: Float, val alpha: Float)
+
+data class WorldHudMarker(
+    val id: String,
+    val label: String,
+    val screenXFrac: Float,
+    val screenYFrac: Float,
+    val hpFrac: Float,
+    val isEnemy: Boolean,
+    val isStructure: Boolean,
+    val distance: Float,
+)
 
 data class ArenaGLFrame(
     val playerX: Float,
@@ -55,6 +69,9 @@ data class ArenaGLFrame(
     val playerPitchRad: Float,
     val playerHeroId: String,
     val shotKick: Float,
+    val screenShake: Float,
+    val walkBobPhase: Float,
+    val overcharged: Boolean,
     val isAiming: Boolean,
     val scopeType: String,
     val cameraMode: CameraMode,
@@ -64,6 +81,7 @@ data class ArenaGLFrame(
     val projectiles: List<GLProjSnap>,
     val tracers: List<GLTracerSnap>,
     val waves: List<GLWaveSnap>,
+    val sparks: List<GLSparkSnap>,
 )
 
 fun ArenaEngine.captureGLFrame(cameraMode: CameraMode): ArenaGLFrame {
@@ -77,6 +95,9 @@ fun ArenaEngine.captureGLFrame(cameraMode: CameraMode): ArenaGLFrame {
         playerPitchRad = cameraPitch,
         playerHeroId = p.hero.id,
         shotKick = shotKick,
+        screenShake = screenShake,
+        walkBobPhase = walkBobPhase,
+        overcharged = p.overchargeTimer > 0f,
         isAiming = isAiming,
         scopeType = p.hero.scopeType,
         cameraMode = cameraMode,
@@ -85,12 +106,14 @@ fun ArenaEngine.captureGLFrame(cameraMode: CameraMode): ArenaGLFrame {
             GLUnitSnap(
                 id = u.id,
                 heroId = u.hero.id,
+                heroName = u.hero.name,
                 team = u.team,
                 isPlayer = u.isPlayer,
                 x = u.x,
                 y = u.y,
                 z = u.z,
                 yawRad = u.yaw,
+                hpFrac = (u.hp.toFloat() / u.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f),
                 muzzleFlash = u.muzzleFlash,
                 hurtFlash = u.hurtFlash,
                 skinTintHex = if (u.team == Team.BLUE) skin.tintHex else null,
@@ -118,7 +141,72 @@ fun ArenaEngine.captureGLFrame(cameraMode: CameraMode): ArenaGLFrame {
             val prog = 1f - (it.life / it.maxLife).coerceIn(0f, 1f)
             GLWaveSnap(it.x, it.z, it.colorHex and 0xFFFFFFL, it.maxRadius * prog, (1f - prog).coerceIn(0f, 1f))
         },
+        sparks = sparks.map {
+            GLSparkSnap(it.x, it.y, it.z, it.colorHex and 0xFFFFFFL, it.size, (it.life / it.maxLife).coerceIn(0f, 1f))
+        },
     )
+}
+
+/**
+ * Projects live 3D enemy heroes and structures into normalized screen space (0..1)
+ * matching the exact OpenGL camera matrices.
+ */
+fun projectWorldMarkers(frame: ArenaGLFrame, aspect: Float): List<WorldHudMarker> {
+    if (aspect <= 0.1f) return emptyList()
+    val proj = FloatArray(16)
+    val view = FloatArray(16)
+    val vp = FloatArray(16)
+    val isFirst = frame.cameraMode == CameraMode.FIRST
+    val fov = when {
+        frame.isAiming && frame.scopeType == "scope" -> 26f
+        frame.isAiming && frame.scopeType == "reddot" -> 42f
+        frame.overcharged -> 67f
+        else -> 60f
+    }
+    Matrix.perspectiveM(proj, 0, fov, aspect, 0.4f, 180f)
+    val sinY = sin(frame.playerYawRad)
+    val cosY = cos(frame.playerYawRad)
+    val camBack = if (isFirst) 0f else 6.6f
+    val camX = frame.playerX - sinY * camBack
+    val camZ = frame.playerZ + cosY * camBack
+    val camY = (if (isFirst) 2.15f else 3.85f) + frame.playerY * 0.85f
+    val lookDist = 28f
+    val lookX = frame.playerX + sinY * lookDist
+    val lookZ = frame.playerZ - cosY * lookDist
+    val lookY = camY + sin(frame.playerPitchRad + frame.shotKick * 0.04f) * lookDist - (if (isFirst) 0f else 1.5f)
+    Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f)
+    Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+
+    val out = ArrayList<WorldHudMarker>(12)
+    val vecIn = FloatArray(4)
+    val vecOut = FloatArray(4)
+
+    fun projectPoint(x: Float, y: Float, z: Float): Pair<Float, Float>? {
+        vecIn[0] = x; vecIn[1] = y; vecIn[2] = z; vecIn[3] = 1f
+        Matrix.multiplyMV(vecOut, 0, vp, 0, vecIn, 0)
+        val w = vecOut[3]
+        if (w <= 0.6f) return null
+        val nx = (vecOut[0] / w) * 0.5f + 0.5f
+        val ny = 0.5f - (vecOut[1] / w) * 0.5f
+        if (nx < 0.03f || nx > 0.97f || ny < 0.06f || ny > 0.88f) return null
+        return nx to ny
+    }
+
+    for (u in frame.units) {
+        if (u.isPlayer) continue
+        val dist = hypot(u.x - frame.playerX, u.z - frame.playerZ)
+        if (dist > 58f) continue
+        val pt = projectPoint(u.x, u.y + 3.05f, u.z) ?: continue
+        out.add(WorldHudMarker(u.id, u.heroName, pt.first, pt.second, u.hpFrac, u.team == Team.RED, false, dist))
+    }
+    for (st in frame.structures) {
+        val dist = hypot(st.x - frame.playerX, st.z - frame.playerZ)
+        if (dist > 72f) continue
+        val height = if (st.kind == "core") 5.9f else 3.85f
+        val pt = projectPoint(st.x, height, st.z) ?: continue
+        out.add(WorldHudMarker(st.id, if (st.kind == "core") "CORE" else "BUNKER", pt.first, pt.second, st.hpFrac, st.team == Team.RED, true, dist))
+    }
+    return out
 }
 
 class ArenaGLRenderer : GLSurfaceView.Renderer {
@@ -139,6 +227,8 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
     private lateinit var waveRingMesh: GLMesh
     private lateinit var beamMesh: GLMesh
     private lateinit var fpGunMesh: GLMesh
+    private lateinit var shadowDiscMesh: GLMesh
+    private lateinit var skyHaloMesh: GLMesh
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
@@ -184,10 +274,15 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             }
             xi++
         }
-        // Center gold midfield line & team perimeter strips
+        // Center gold midfield line, center emblem ring & team perimeter strips
         wb.addBox(0f, 0.02f, 0f, hw * 2f, 0.04f, 0.65f, 0xFACC15L, emissive = 0.85f)
+        wb.addTorusRing(0f, 0.04f, 0f, 6.2f, 0.16f, 0xFACC15L, majorSegs = 40, minorSegs = 6, emissive = 0.90f)
+        wb.addTorusRing(0f, 0.04f, 0f, 3.0f, 0.10f, 0x38BDF8L, majorSegs = 28, minorSegs = 6, emissive = 0.90f)
         wb.addBox(-hw, 0.05f, 0f, 0.6f, 0.1f, hl * 2f, 0x38BDF8L, emissive = 0.7f)
         wb.addBox(hw, 0.05f, 0f, 0.6f, 0.1f, hl * 2f, 0xFB7185L, emissive = 0.7f)
+        // Team spawn pads
+        wb.addTorusRing(0f, 0.04f, 32f, 7.5f, 0.14f, 0x38BDF8L, majorSegs = 32, minorSegs = 6, emissive = 0.8f)
+        wb.addTorusRing(0f, 0.04f, -32f, 7.5f, 0.14f, 0xFB7185L, majorSegs = 32, minorSegs = 6, emissive = 0.8f)
 
         // Solid 3D obstacles (houses, cover walls, pillars, platforms)
         for (obs in FraggoData.ARENA_OBSTACLES) {
@@ -293,6 +388,16 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         fpB.addCylinder(0f, 0.02f, -1.05f, 0.045f, 0.055f, 0.65f, 0x0F172AL, rotX = (PI / 2.0).toFloat())
         fpB.addBox(0f, 0.12f, -0.52f, 0.08f, 0.06f, 0.42f, 0x38BDF8L, emissive = 0.9f)
         fpGunMesh = fpB.build()
+
+        // Soft grounded contact shadow disc
+        val shB = GLMeshBuilder()
+        shB.addCylinder(0f, 0.015f, 0f, 1.05f, 1.05f, 0.02f, 0x020617L, segments = 16)
+        shadowDiscMesh = shB.build()
+
+        // High stadium floating holographic ring
+        val skB = GLMeshBuilder()
+        skB.addTorusRing(0f, 0f, 0f, 34f, 0.45f, 0x38BDF8L, majorSegs = 48, minorSegs = 6, emissive = 0.9f)
+        skyHaloMesh = skB.build()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -315,19 +420,23 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         val fov = when {
             f.isAiming && f.scopeType == "scope" -> 26f
             f.isAiming && f.scopeType == "reddot" -> 42f
+            f.overcharged -> 67f
             else -> 60f
         }
         Matrix.perspectiveM(proj, 0, fov, aspect, 0.4f, 180f)
 
         val sinY = sin(f.playerYawRad)
         val cosY = cos(f.playerYawRad)
+        val shakeAmp = f.screenShake * 0.22f
+        val shakeX = sin(t * 71f) * shakeAmp
+        val shakeY = cos(t * 59f) * shakeAmp
         val camBack = if (isFirst) 0f else 6.6f
-        val camX = f.playerX - sinY * camBack
+        val camX = f.playerX - sinY * camBack + shakeX
         val camZ = f.playerZ + cosY * camBack
-        val camY = (if (isFirst) 2.15f else 3.85f) + f.playerY * 0.85f
+        val camY = (if (isFirst) 2.15f else 3.85f) + f.playerY * 0.85f + shakeY
 
         val lookDist = 28f
-        val lookX = f.playerX + sinY * lookDist
+        val lookX = f.playerX + sinY * lookDist + shakeX * 1.4f
         val lookZ = f.playerZ - cosY * lookDist
         val lookY = camY + sin(f.playerPitchRad + f.shotKick * 0.04f) * lookDist - (if (isFirst) 0f else 1.5f)
         Matrix.setLookAtM(view, 0, camX, camY, camZ, lookX, lookY, lookZ, 0f, 1f, 0f)
@@ -341,12 +450,21 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             camX = camX, camY = camY, camZ = camZ,
         )
 
-        // 1. Arena World
+        // 1. Arena World + Floating Sky Halo
         Matrix.setIdentityM(model, 0)
         matMul(mvp, vp, model)
         shader.setMaterial()
         shader.setTransform(mvp, model)
         arenaWorld.draw(shader)
+
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, 0f, 24f + sin(t * 0.5f) * 1.2f, 0f)
+        Matrix.rotateM(model, 0, t * 8f, 0f, 1f, 0f)
+        matMul(mvp, vp, model)
+        shader.setMaterial(alpha = 0.48f)
+        shader.setTransform(mvp, model)
+        skyHaloMesh.draw(shader)
+        shader.setMaterial()
 
         // 2. Jump Pads
         for (pad in FraggoData.JUMP_PADS) {
@@ -380,7 +498,14 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         // 4. All Heroes — smooth articulated 3D rigs!
         for (u in f.units) {
             if (u.isPlayer && isFirst) continue
-            // Ground team ring
+            // Soft grounded contact shadow + team ring
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, u.x, 0.01f, u.z)
+            matMul(mvp, vp, model)
+            shader.setMaterial(alpha = 0.42f)
+            shader.setTransform(mvp, model)
+            shadowDiscMesh.draw(shader)
+
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, u.x, 0.02f, u.z)
             matMul(mvp, vp, model)
@@ -477,14 +602,36 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             waveRingMesh.draw(shader)
         }
 
-        // 9. First-person 3D Weapon Viewmodel (attached to camera space)
+        // 8b. 3D Hit Sparks & Explosion Debris
+        for (sp in f.sparks) {
+            val r = ((sp.colorHex shr 16) and 0xFF) / 255f
+            val g = ((sp.colorHex shr 8) and 0xFF) / 255f
+            val b = (sp.colorHex and 0xFF) / 255f
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, sp.x, sp.y, sp.z)
+            val s = sp.size * (0.4f + 0.6f * sp.alpha)
+            Matrix.scaleM(model, 0, s, s, s)
+            matMul(mvp, vp, model)
+            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 1f, alpha = sp.alpha)
+            shader.setTransform(mvp, model)
+            orbMesh.draw(shader)
+        }
+
+        // 9. First-person 3D Weapon Viewmodel (attached to camera space with walk bob & recoil kick)
         if (isFirst && !(f.isAiming && f.scopeType == "scope")) {
             val hero = FraggoData.heroById(f.playerHeroId)
             val hr = ((hero.accentColor shr 16) and 0xFF) / 255f
             val hg = ((hero.accentColor shr 8) and 0xFF) / 255f
             val hb = (hero.accentColor and 0xFF) / 255f
+            val bobX = sin(f.walkBobPhase) * 0.018f
+            val bobY = abs(cos(f.walkBobPhase)) * 0.018f
             Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, 0.34f, -0.34f - f.shotKick * 0.05f, -0.55f + f.shotKick * 0.14f)
+            Matrix.translateM(
+                model, 0,
+                (if (f.isAiming) 0.14f else 0.34f) + bobX,
+                (if (f.isAiming) -0.26f else -0.34f) - f.shotKick * 0.05f - bobY,
+                -0.55f + f.shotKick * 0.14f,
+            )
             Matrix.rotateM(model, 0, f.shotKick * 12f, 1f, 0f, 0f)
             shader.setMaterial(tintR = hr, tintG = hg, tintB = hb, tintStrength = 0.25f)
             // Render directly in projection space (camera-local)

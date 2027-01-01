@@ -25,6 +25,8 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
     @Volatile var showSquad: Boolean = true
     @Volatile var inspectorMode: Boolean = false
     @Volatile var userYawOffsetDeg: Float = 0f
+    @Volatile var spinVelocityDeg: Float = 0f
+    @Volatile var isDragging: Boolean = false
 
     private lateinit var shader: FragGLShader
     private val heroRigs = mutableMapOf<String, HeroGLRig>()
@@ -34,6 +36,7 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
     private lateinit var haloRing: GLMesh
     private lateinit var backdropArches: GLMesh
     private lateinit var moteSphere: GLMesh
+    private lateinit var contactShadow: GLMesh
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
@@ -41,6 +44,7 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
     private val model = FloatArray(16)
     private val mvp = FloatArray(16)
     private var startTimeNs = System.nanoTime()
+    private var lastFrameNs = System.nanoTime()
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -98,6 +102,11 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         val mB = GLMeshBuilder()
         mB.addSphere(0f, 0f, 0f, 0.07f, 0.07f, 0.07f, 0x38BDF8L, stacks = 5, slices = 8, emissive = 0.95f)
         moteSphere = mB.build()
+
+        // Soft contact shadow under heroes on pedestals
+        val csB = GLMeshBuilder()
+        csB.addCylinder(0f, 0.008f, 0f, 0.78f, 0.78f, 0.015f, 0x020617L, segments = 20)
+        contactShadow = csB.build()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -110,15 +119,25 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         heroRigs.getOrPut(heroId) { HeroGLBuilder.build(FraggoData.heroById(heroId)) }
 
     override fun onDrawFrame(gl: GL10?) {
-        val t = (System.nanoTime() - startTimeNs) / 1_000_000_000f
+        val nowNs = System.nanoTime()
+        val dt = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+        lastFrameNs = nowNs
+        val t = (nowNs - startTimeNs) / 1_000_000_000f
+        if (!isDragging && abs(spinVelocityDeg) > 0.2f) {
+            userYawOffsetDeg += spinVelocityDeg * dt
+            spinVelocityDeg *= (1f - dt * 4.5f).coerceIn(0f, 1f)
+        }
         val hero = FraggoData.heroById(selectedHeroId)
         val skin = FraggoData.getEquippedSkin(profile, hero.id)
+        val accentR = ((hero.accentColor shr 16) and 0xFF) / 255f
+        val accentG = ((hero.accentColor shr 8) and 0xFF) / 255f
+        val accentB = (hero.accentColor and 0xFF) / 255f
 
         // Deep Solaris navy sky background
         GLES20.glClearColor(0.03f, 0.09f, 0.22f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-        val camX = 0f
+        val camX = sin(t * 0.22f) * (if (inspectorMode) 0.08f else 0.22f)
         val camY = if (inspectorMode) 1.44f else 1.72f
         val camZ = if (inspectorMode) 2.95f else 4.55f
         val lookY = if (inspectorMode) 1.08f else 1.02f
@@ -128,7 +147,7 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         shader.use()
         shader.setScene(
             fogR = 0.04f, fogG = 0.12f, fogB = 0.28f,
-            fogDensity = 0.045f,
+            fogDensity = 0.042f,
             lightX = 0.45f, lightY = 0.85f, lightZ = 0.65f,
             camX = camX, camY = camY, camZ = camZ,
         )
@@ -147,17 +166,25 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         shader.setTransform(mvp, model)
         pedestalMain.draw(shader)
 
-        // Spinning tilted holographic ring around lead hero
+        // Grounded contact shadow under lead hero
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, 0f, 0.22f, 0f)
+        matMul(mvp, vp, model)
+        shader.setMaterial(alpha = 0.45f)
+        shader.setTransform(mvp, model)
+        contactShadow.draw(shader)
+
+        // Spinning tilted holographic ring tinted to active hero accent
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, 0f, 0.30f + sin(t * 2f) * 0.08f, 0f)
         Matrix.rotateM(model, 0, t * 28f, 0f, 1f, 0f)
         Matrix.rotateM(model, 0, sin(t) * 6f, 1f, 0f, 0f)
         matMul(mvp, vp, model)
-        shader.setMaterial(alpha = 0.72f)
+        shader.setMaterial(tintR = accentR, tintG = accentG, tintB = accentB, tintStrength = 0.88f, alpha = 0.80f)
         shader.setTransform(mvp, model)
         haloRing.draw(shader)
 
-        // Lead Hero — smooth, real 3D human-proportioned model, drag-to-spin 360°
+        // Lead Hero — smooth, real 3D human-proportioned model, drag-to-spin 360° with inertia
         val leadYaw = userYawOffsetDeg + sin(t * 0.7f) * 14f
         getRig(hero.id).draw(
             shader = shader,
@@ -245,17 +272,22 @@ class InteractiveLobbyGLSurfaceView(
             MotionEvent.ACTION_DOWN -> {
                 lastX = event.x
                 moved = false
+                renderer.isDragging = true
+                renderer.spinVelocityDeg = 0f
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.x - lastX
                 if (abs(dx) > 2f) moved = true
                 lastX = event.x
-                renderer.userYawOffsetDeg += dx * 0.45f
+                val deltaDeg = dx * 0.48f
+                renderer.userYawOffsetDeg += deltaDeg
+                renderer.spinVelocityDeg = (deltaDeg * 55f).coerceIn(-360f, 360f)
                 return true
             }
-            MotionEvent.ACTION_UP -> {
-                if (!moved && onTapHero != null) {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                renderer.isDragging = false
+                if (!moved && event.actionMasked == MotionEvent.ACTION_UP && onTapHero != null) {
                     onTapHero.invoke()
                 }
                 return true

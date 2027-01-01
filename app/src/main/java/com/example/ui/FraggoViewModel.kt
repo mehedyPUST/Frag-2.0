@@ -51,6 +51,7 @@ data class FraggoUiState(
     val showFriendsModal: Boolean = false,
     val showPiggyModal: Boolean = false,
     val showDuelModal: Boolean = false,
+    val showGameModesModal: Boolean = false,
     val showHeroInspector: String? = null,
     // Duel room
     val duelRoom: StoredDuelRoom? = null,
@@ -302,6 +303,13 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         val slot = s.lobby.chestSlots.getOrNull(slotIndex) ?: return
         if (slot.unlockEndsAtMs != null) return
+        val anyUnlocking = s.lobby.chestSlots.any {
+            it != null && it.unlockEndsAtMs != null && it.unlockEndsAtMs > System.currentTimeMillis()
+        }
+        if (anyUnlocking) {
+            gemOpenChest(slotIndex)
+            return
+        }
         val next = s.lobby.chestSlots.toMutableList()
         next[slotIndex] = slot.copy(unlockEndsAtMs = System.currentTimeMillis() + slot.unlockDurationSec * 1000L)
         saveLobby(s.lobby.copy(chestSlots = next))
@@ -622,6 +630,12 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
     fun setShowFriendsModal(show: Boolean) = _state.update { it.copy(showFriendsModal = show) }
     fun setShowPiggyModal(show: Boolean) = _state.update { it.copy(showPiggyModal = show) }
     fun setShowDuelModal(show: Boolean) = _state.update { it.copy(showDuelModal = show, duelError = "") }
+    fun setShowGameModesModal(show: Boolean) = _state.update { it.copy(showGameModesModal = show) }
+    fun challengeFriend1v1(friendName: String) {
+        audio.playSwitch()
+        _state.update { it.copy(showFriendsModal = false, showDuelModal = true, duelError = "") }
+        showToast("Host a 1v1 room to invite $friendName!")
+    }
     fun setShowHeroInspector(heroId: String?) = _state.update { it.copy(showHeroInspector = heroId) }
     fun closeChestReveal() = _state.update { it.copy(chestReveal = null) }
     fun clearDuelError() = _state.update { it.copy(duelError = "") }
@@ -736,6 +750,7 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
                 showGiftModal = false,
                 showSettings = false,
                 showDuelModal = false,
+                showGameModesModal = false,
                 showGiftsModal = false,
                 showTrophyModal = false,
                 showLotteryModal = false,

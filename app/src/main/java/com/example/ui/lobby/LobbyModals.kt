@@ -496,7 +496,106 @@ fun LobbyModalsHost(state: FraggoUiState, vm: FraggoViewModel) {
                             Text(f.name, fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 15.sp, color = Color.White)
                             Text(if (f.online) "Online · ${f.trophies} Trophies" else "Offline · ${f.trophies} Trophies", fontSize = 10.sp, color = if (f.online) FragEmerald else Color(0xFF94A3B8))
                         }
-                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(if (f.online) FragEmerald else Color(0xFF64748B)))
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (f.online) FragEmerald else Color(0xFF64748B)))
+                        FragButton(
+                            text = "1v1",
+                            modifier = Modifier.width(62.dp),
+                            height = 32.dp,
+                            fontSize = 12.sp,
+                            gradient = Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep)),
+                            textColor = Color.White,
+                            onClick = { vm.challengeFriend1v1(f.name) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Game Modes Picker (triggered by blue GAME MODES button beside PLAY)
+    if (state.showGameModesModal) {
+        FragDialogFrame(
+            title = "Game Modes",
+            subtitle = "Choose your Arena mode or host a 1v1 custom room",
+            borderColor = FragSky,
+            onDismiss = { vm.setShowGameModesModal(false) },
+        ) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                items(MatchMode.entries) { mode ->
+                    val active = state.selectedMode == mode
+                    val accent = when (mode) {
+                        MatchMode.CLASSIC -> FragSky
+                        MatchMode.SUDDEN_DEATH -> FragAmber
+                        MatchMode.DUEL_1V1 -> FragPink
+                        MatchMode.PRACTICE -> FragEmerald
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Brush.horizontalGradient(listOf(Color(0xFF0F3688).copy(alpha = 0.85f), FragOutline)))
+                            .border(2.5.dp, if (active) FragAmber else accent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                            .clickable {
+                                vm.setShowGameModesModal(false)
+                                if (mode == MatchMode.DUEL_1V1) {
+                                    vm.setShowDuelModal(true)
+                                } else {
+                                    vm.setSelectedMode(mode)
+                                }
+                            }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(accent.copy(alpha = 0.2f))
+                                .border(2.dp, accent, RoundedCornerShape(11.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = when (mode) {
+                                    MatchMode.CLASSIC -> Icons.Filled.Shield
+                                    MatchMode.SUDDEN_DEATH -> Icons.Filled.Bolt
+                                    MatchMode.DUEL_1V1 -> Icons.Filled.SportsKabaddi
+                                    MatchMode.PRACTICE -> Icons.Filled.TrackChanges
+                                },
+                                contentDescription = mode.label,
+                                tint = accent,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = mode.label.uppercase(),
+                                fontFamily = DisplayFont,
+                                fontWeight = FontWeight.Black,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = 18.sp,
+                                color = if (active) FragAmber else Color.White,
+                            )
+                            Text(mode.subtitle, fontFamily = BodyFont, fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                        }
+                        FragButton(
+                            text = if (mode == MatchMode.DUEL_1V1) "Room" else if (active) "Active" else "Select",
+                            modifier = Modifier.width(86.dp),
+                            height = 36.dp,
+                            fontSize = 12.sp,
+                            gradient = if (mode == MatchMode.DUEL_1V1) Brush.verticalGradient(listOf(FragPink, FragViolet))
+                            else if (active) Brush.verticalGradient(listOf(FragLime, FragGreen))
+                            else Brush.verticalGradient(listOf(FragSky, FragBlueDeep)),
+                            textColor = if (active) FragOutline else Color.White,
+                            onClick = {
+                                vm.setShowGameModesModal(false)
+                                if (mode == MatchMode.DUEL_1V1) {
+                                    vm.setShowDuelModal(true)
+                                } else {
+                                    vm.setSelectedMode(mode)
+                                }
+                            },
+                        )
                     }
                 }
             }

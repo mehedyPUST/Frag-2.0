@@ -1,10 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,9 +16,12 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -26,8 +32,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +59,41 @@ fun abilityVector(icon: AbilityIconType): ImageVector = when (icon) {
     AbilityIconType.WRENCH -> Icons.Filled.Build
 }
 
+/**
+ * Adds a smooth sweeping diagonal light sheen across hero CTAs, cards, and golden badges.
+ */
+@Composable
+fun Modifier.shimmerSheen(
+    enabled: Boolean = true,
+    durationMs: Int = 2400,
+    delayMs: Int = 1100,
+    alpha: Float = 0.28f,
+): Modifier {
+    if (!enabled) return this
+    val inf = rememberInfiniteTransition(label = "sheen")
+    val progress by inf.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMs, delayMillis = delayMs, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "sheen_pos",
+    )
+    return this.drawWithContent {
+        drawContent()
+        val bandW = size.width * 0.28f
+        val x = progress * size.width
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color.Transparent, Color.White.copy(alpha = alpha), Color.Transparent),
+                start = Offset(x - bandW, 0f),
+                end = Offset(x + bandW, size.height),
+            ),
+        )
+    }
+}
+
 @Composable
 fun FragButton(
     text: String,
@@ -63,21 +107,67 @@ fun FragButton(
     fontSize: TextUnit = 16.sp,
     height: Dp = 44.dp,
     enabled: Boolean = true,
+    shimmer: Boolean = false,
 ) {
-    Box(modifier = modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "btn_scale",
+    )
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
-                .shadow(4.dp, RoundedCornerShape(12.dp), ambientColor = FragOutline, spotColor = FragOutline)
+                .shadow(if (pressed) 1.dp else 5.dp, RoundedCornerShape(12.dp), ambientColor = FragOutline, spotColor = FragOutline)
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (enabled) gradient else Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF1E293B))))
                 .border(2.5.dp, FragOutline, RoundedCornerShape(12.dp))
-                .clickable(enabled = enabled, onClick = onClick)
-                .padding(horizontal = 10.dp),
+                .shimmerSheen(enabled = shimmer && enabled, alpha = 0.30f)
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = null,
+                ) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
             contentAlignment = Alignment.Center,
         ) {
+            // Top glossy specular highlight strip
+            if (enabled) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(height * 0.42f)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent))),
+                )
+            }
+            // Bottom grounding bevel shadow
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(Color.Black.copy(alpha = 0.24f)),
+            )
             Row(
+                modifier = Modifier.padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -102,25 +192,50 @@ fun FragButton(
             }
         }
         if (badge != null) {
-            Box(
+            PulsingBadge(
+                text = badge,
+                color = badgeColor,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 4.dp, y = (-4).dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(badgeColor)
-                    .border(1.5.dp, FragOutline, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
-            ) {
-                Text(
-                    text = badge,
-                    fontFamily = DisplayFont,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 9.sp,
-                    color = Color.White,
-                    maxLines = 1,
-                )
-            }
+                    .offset(x = 4.dp, y = (-3).dp),
+            )
         }
+    }
+}
+
+@Composable
+fun PulsingBadge(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val inf = rememberInfiniteTransition(label = "badge_pulse")
+    val pulse by inf.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.10f,
+        animationSpec = infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulse_s",
+    )
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = pulse
+                scaleY = pulse
+            }
+            .shadow(3.dp, RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(6.dp))
+            .background(color)
+            .border(1.5.dp, FragOutline, RoundedCornerShape(6.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    ) {
+        Text(
+            text = text,
+            fontFamily = DisplayFont,
+            fontWeight = FontWeight.Black,
+            fontSize = 9.sp,
+            color = if (color == FragLime || color == FragAmber) FragOutline else Color.White,
+            maxLines = 1,
+        )
     }
 }
 
@@ -135,63 +250,89 @@ fun FragIconPill(
     badge: String? = null,
     badgeColor: Color = FragLime,
 ) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "pill_scale",
+    )
+
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .width(116.dp),
+            .width(120.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp)
-                .shadow(3.dp, RoundedCornerShape(11.dp), ambientColor = FragOutline, spotColor = FragOutline)
+                .height(39.dp)
+                .shadow(if (pressed) 1.dp else 4.dp, RoundedCornerShape(11.dp), ambientColor = FragOutline, spotColor = FragOutline)
                 .clip(RoundedCornerShape(11.dp))
                 .background(gradient)
                 .border(2.5.dp, FragOutline, RoundedCornerShape(11.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .clickable(interactionSource = interactionSource, indication = null) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            contentAlignment = Alignment.CenterStart,
         ) {
+            // Glossy top sheen
             Box(
                 modifier = Modifier
-                    .size(24.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(FragOutline.copy(alpha = 0.35f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
-            }
-            Text(
-                text = label,
-                fontFamily = DisplayFont,
-                fontWeight = FontWeight.Black,
-                fontStyle = FontStyle.Italic,
-                fontSize = 15.sp,
-                color = Color.White,
-                maxLines = 1,
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(16.dp)
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.Transparent))),
             )
-        }
-        if (badge != null) {
+            // Bottom grounding bevel
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 3.dp, y = (-2).dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(badgeColor)
-                    .border(1.5.dp, FragOutline, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.Black.copy(alpha = 0.25f)),
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(25.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(FragOutline.copy(alpha = 0.42f))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(7.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
+                }
                 Text(
-                    text = badge,
+                    text = label,
                     fontFamily = DisplayFont,
                     fontWeight = FontWeight.Black,
-                    fontSize = 9.sp,
-                    color = if (badgeColor == FragLime) FragOutline else Color.White,
+                    fontStyle = FontStyle.Italic,
+                    fontSize = 15.sp,
+                    color = Color.White,
                     maxLines = 1,
                 )
             }
+        }
+        if (badge != null) {
+            PulsingBadge(
+                text = badge,
+                color = badgeColor,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 3.dp, y = (-2).dp),
+            )
         }
     }
 }
@@ -210,17 +351,36 @@ fun FragHeroCard(
     skinTint: Color? = null,
     footerSlot: String? = null,
 ) {
-    val borderColor = if (selected) FragAmber else FragOutline
-    val borderWidth = if (selected) 3.dp else 2.5.dp
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else if (selected) 1.02f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "card_scale",
+    )
+    val rarityColor = Color(hero.rarity.hex)
+    val borderColor = if (selected) FragAmber else rarityColor.copy(alpha = 0.65f)
+    val borderWidth = if (selected) 3.dp else 2.dp
+    val upgradeReady = cardCount != null && cardsNeeded != null && cardCount >= cardsNeeded
+
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .width(width)
             .height(height)
-            .shadow(if (selected) 8.dp else 4.dp, RoundedCornerShape(14.dp), ambientColor = if (selected) FragAmber else FragOutline)
+            .shadow(if (selected) 10.dp else 4.dp, RoundedCornerShape(14.dp), ambientColor = if (selected) FragAmber else FragOutline, spotColor = if (selected) FragAmber else FragOutline)
             .clip(RoundedCornerShape(14.dp))
             .background(Brush.verticalGradient(listOf(Color(hero.gradFrom), Color(hero.gradTo))))
             .border(borderWidth, borderColor, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
+            .shimmerSheen(enabled = selected || upgradeReady, durationMs = 2800, delayMs = 1500, alpha = 0.20f)
+            .clickable(interactionSource = interactionSource, indication = null) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
     ) {
         Image(
             painter = painterResource(hero.portraitRes),
@@ -236,15 +396,23 @@ fun FragHeroCard(
                     .background(skinTint.copy(alpha = 0.25f)),
             )
         }
-        // Bottom dark scrim
+        // Subtle top-to-bottom contrast scrim + rarity accent glow at bottom
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(height * 0.45f)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, FragOutline.copy(alpha = 0.96f)))),
+                .height(height * 0.50f)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, FragOutline.copy(alpha = 0.92f), FragOutline))),
         )
-        // Top row: level + ability icon
+        // Top-left rarity stripe bar
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(rarityColor),
+        )
+        // Top row: level + ability icon or upgrade arrow
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -255,7 +423,7 @@ fun FragHeroCard(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(5.dp))
-                    .background(Color(hero.rarity.hex))
+                    .background(rarityColor)
                     .border(1.dp, FragOutline, RoundedCornerShape(5.dp))
                     .padding(horizontal = 5.dp, vertical = 1.dp),
             ) {
@@ -271,7 +439,7 @@ fun FragHeroCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(5.dp))
-                        .background(FragOutline.copy(alpha = 0.9f))
+                        .background(FragOutline.copy(alpha = 0.92f))
                         .border(1.dp, FragAmber, RoundedCornerShape(5.dp))
                         .padding(horizontal = 5.dp, vertical = 1.dp),
                 ) {
@@ -286,13 +454,18 @@ fun FragHeroCard(
             } else {
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(FragOutline.copy(alpha = 0.85f))
-                        .border(1.dp, hero.accent.copy(alpha = 0.8f), RoundedCornerShape(5.dp)),
+                        .size(21.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (upgradeReady) FragEmerald else FragOutline.copy(alpha = 0.85f))
+                        .border(1.dp, if (upgradeReady) Color.White else hero.accent.copy(alpha = 0.8f), RoundedCornerShape(6.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(abilityVector(hero.abilityIcon), contentDescription = null, tint = hero.accent, modifier = Modifier.size(12.dp))
+                    Icon(
+                        imageVector = if (upgradeReady) Icons.Filled.ArrowUpward else abilityVector(hero.abilityIcon),
+                        contentDescription = null,
+                        tint = if (upgradeReady) FragOutline else hero.accent,
+                        modifier = Modifier.size(12.dp),
+                    )
                 }
             }
         }
@@ -301,7 +474,7 @@ fun FragHeroCard(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(6.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
             Text(
                 text = hero.name,
@@ -318,7 +491,7 @@ fun FragHeroCard(
                 fontFamily = BodyFont,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 8.sp,
-                color = Color(0xFFCBD5E1),
+                color = rarityColor,
                 maxLines = 1,
             )
             if (cardCount != null && cardsNeeded != null) {
@@ -336,14 +509,14 @@ fun FragHeroCard(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(pct)
-                            .background(if (pct >= 1f) FragEmerald else FragSky),
+                            .background(if (pct >= 1f) Brush.horizontalGradient(listOf(FragLime, FragEmerald)) else Brush.horizontalGradient(listOf(FragBlue, FragSky))),
                     )
                     Text(
                         text = "$cardCount/$cardsNeeded",
                         fontFamily = DisplayFont,
                         fontWeight = FontWeight.Black,
                         fontSize = 8.sp,
-                        color = Color.White,
+                        color = if (pct >= 0.85f && upgradeReady) FragOutline else Color.White,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
@@ -364,6 +537,12 @@ fun ChestGraphic(
         val main = Color(tier.colorHex)
         val accent = Color(tier.accentHex)
         val band = Color(tier.bandHex)
+        // Soft ground glow under chest
+        drawOval(
+            color = accent.copy(alpha = 0.25f),
+            topLeft = Offset(w * 0.14f, h * 0.78f),
+            size = Size(w * 0.72f, h * 0.16f),
+        )
         // Base box
         drawRoundRect(
             color = main,
@@ -389,6 +568,16 @@ fun ChestGraphic(
         // Vertical straps
         drawRect(band, topLeft = Offset(w * 0.22f, h * 0.41f), size = Size(w * 0.12f, h * 0.43f))
         drawRect(band, topLeft = Offset(w * 0.66f, h * 0.41f), size = Size(w * 0.12f, h * 0.43f))
+        // Lid specular gleam
+        drawArc(
+            color = Color.White.copy(alpha = 0.45f),
+            startAngle = 200f,
+            sweepAngle = 70f,
+            useCenter = false,
+            topLeft = Offset(w * 0.22f, h * 0.26f),
+            size = Size(w * 0.56f, h * 0.22f),
+            style = Stroke(width = w * 0.045f, cap = StrokeCap.Round),
+        )
         // Lock clasp
         drawRoundRect(
             color = accent,
@@ -427,29 +616,38 @@ fun CurrencyBadge(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "cur_scale",
+    )
+
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick),
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(interactionSource = interactionSource, indication = null) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(9.dp))
-                .background(FragOutline.copy(alpha = 0.92f))
-                .border(2.dp, color.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
-                .padding(start = 8.dp, end = 5.dp, top = 3.dp, bottom = 3.dp),
+                .shadow(3.dp, RoundedCornerShape(10.dp), ambientColor = color.copy(alpha = 0.4f))
+                .clip(RoundedCornerShape(10.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF0F2248), FragOutline)))
+                .border(2.dp, color.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                .padding(start = 8.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Text(
-                text = amount.toString(),
-                fontFamily = DisplayFont,
-                fontWeight = FontWeight.Black,
-                fontSize = 14.sp,
-                color = color,
-                maxLines = 1,
-            )
             Box(
                 modifier = Modifier
                     .size(18.dp)
@@ -459,6 +657,259 @@ fun CurrencyBadge(
             ) {
                 Icon(icon, contentDescription = null, tint = FragOutline, modifier = Modifier.size(12.dp))
             }
+            Text(
+                text = formatCompact(amount),
+                fontFamily = DisplayFont,
+                fontWeight = FontWeight.Black,
+                fontSize = 14.sp,
+                color = color,
+                maxLines = 1,
+            )
+            Box(
+                modifier = Modifier
+                    .size(14.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(FragEmerald),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, tint = FragOutline, modifier = Modifier.size(10.dp))
+            }
         }
     }
 }
+
+private fun formatCompact(value: Int): String = when {
+    value >= 100_000 -> "${value / 1000}K"
+    value >= 10_000 -> String.format(java.util.Locale.US, "%.1fK", value / 1000f)
+    else -> value.toString()
+}
+
+/**
+ * Crisp comic-arcade outlined text matching CSS frag-text-stroke-sm / frag-play-stroke.
+ */
+@Composable
+fun OutlinedFragText(
+    text: String,
+    fontSize: TextUnit,
+    color: Color = Color.White,
+    strokeColor: Color = FragOutline,
+    strokeWidthPx: Float = 5f,
+    fontStyle: FontStyle = FontStyle.Normal,
+    letterSpacing: TextUnit = 0.4.sp,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            fontFamily = DisplayFont,
+            fontWeight = FontWeight.Black,
+            fontStyle = fontStyle,
+            fontSize = fontSize,
+            letterSpacing = letterSpacing,
+            color = strokeColor,
+            maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(
+                drawStyle = Stroke(width = strokeWidthPx, join = StrokeJoin.Round, cap = StrokeCap.Round),
+            ),
+        )
+        Text(
+            text = text,
+            fontFamily = DisplayFont,
+            fontWeight = FontWeight.Black,
+            fontStyle = fontStyle,
+            fontSize = fontSize,
+            letterSpacing = letterSpacing,
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Glowing purple Arena Chest matching <ArenaChestPurple /> from commit 76483f68.
+ */
+@Composable
+fun ArenaChestPurpleGraphic(
+    isReady: Boolean,
+    modifier: Modifier = Modifier,
+    width: Dp = 54.dp,
+    height: Dp = 44.dp,
+) {
+    Canvas(modifier = modifier.size(width, height)) {
+        val w = size.width
+        val h = size.height
+        // Soft purple/amber aura glow
+        drawOval(
+            color = (if (isReady) FragAmber else Color(0xFFC026D3)).copy(alpha = 0.48f),
+            topLeft = Offset(w * 0.08f, h * 0.62f),
+            size = Size(w * 0.84f, h * 0.36f),
+        )
+        // Base box
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFF9333EA), Color(0xFF4C1D95))),
+            topLeft = Offset(w * 0.14f, h * 0.42f),
+            size = Size(w * 0.72f, h * 0.46f),
+            cornerRadius = CornerRadius(w * 0.10f),
+        )
+        drawRoundRect(
+            color = FragOutline,
+            topLeft = Offset(w * 0.14f, h * 0.42f),
+            size = Size(w * 0.72f, h * 0.46f),
+            cornerRadius = CornerRadius(w * 0.10f),
+            style = Stroke(width = w * 0.065f),
+        )
+        // Domed lid
+        val lid = Path().apply {
+            moveTo(w * 0.12f, h * 0.45f)
+            cubicTo(w * 0.12f, h * 0.10f, w * 0.88f, h * 0.10f, w * 0.88f, h * 0.45f)
+            close()
+        }
+        drawPath(
+            path = lid,
+            brush = Brush.verticalGradient(listOf(Color(0xFFE879F9), Color(0xFF9333EA))),
+        )
+        drawPath(lid, FragOutline, style = Stroke(width = w * 0.065f, join = StrokeJoin.Round))
+        // Gold vertical straps
+        val gold = Brush.verticalGradient(listOf(Color(0xFFFEF08A), FragAmberWarm))
+        drawRoundRect(gold, topLeft = Offset(w * 0.22f, h * 0.22f), size = Size(w * 0.11f, h * 0.66f), cornerRadius = CornerRadius(2f))
+        drawRoundRect(gold, topLeft = Offset(w * 0.67f, h * 0.22f), size = Size(w * 0.11f, h * 0.66f), cornerRadius = CornerRadius(2f))
+        // Rim highlight
+        drawArc(
+            color = Color.White.copy(alpha = 0.55f),
+            startAngle = 205f,
+            sweepAngle = 70f,
+            useCenter = false,
+            topLeft = Offset(w * 0.22f, h * 0.18f),
+            size = Size(w * 0.56f, h * 0.28f),
+            style = Stroke(width = w * 0.05f, cap = StrokeCap.Round),
+        )
+        // Gold front lock clasp
+        drawRoundRect(
+            brush = gold,
+            topLeft = Offset(w * 0.40f, h * 0.36f),
+            size = Size(w * 0.20f, h * 0.24f),
+            cornerRadius = CornerRadius(w * 0.05f),
+        )
+        drawRoundRect(
+            color = FragOutline,
+            topLeft = Offset(w * 0.40f, h * 0.36f),
+            size = Size(w * 0.20f, h * 0.24f),
+            cornerRadius = CornerRadius(w * 0.05f),
+            style = Stroke(width = w * 0.05f),
+        )
+        drawCircle(if (isReady) Color.White else FragOutline, radius = w * 0.045f, center = Offset(w * 0.5f, h * 0.48f))
+    }
+}
+
+/**
+ * Dark silhouette for empty chest slots matching <LockedChestSilhouette /> from commit 76483f68.
+ */
+@Composable
+fun LockedChestSilhouetteGraphic(
+    modifier: Modifier = Modifier,
+    width: Dp = 46.dp,
+    height: Dp = 38.dp,
+) {
+    Canvas(modifier = modifier.size(width, height)) {
+        val w = size.width
+        val h = size.height
+        val dark = Color(0xCC0A1938)
+        val rim = Color(0x6638BDF8)
+        drawRoundRect(
+            color = dark,
+            topLeft = Offset(w * 0.14f, h * 0.44f),
+            size = Size(w * 0.72f, h * 0.44f),
+            cornerRadius = CornerRadius(w * 0.10f),
+        )
+        val lid = Path().apply {
+            moveTo(w * 0.14f, h * 0.46f)
+            cubicTo(w * 0.14f, h * 0.14f, w * 0.86f, h * 0.14f, w * 0.86f, h * 0.46f)
+            close()
+        }
+        drawPath(lid, dark)
+        drawPath(lid, rim, style = Stroke(width = w * 0.04f, join = StrokeJoin.Round))
+        drawRoundRect(
+            color = rim,
+            topLeft = Offset(w * 0.14f, h * 0.44f),
+            size = Size(w * 0.72f, h * 0.44f),
+            cornerRadius = CornerRadius(w * 0.10f),
+            style = Stroke(width = w * 0.04f),
+        )
+        // Small padlock in center
+        drawRoundRect(
+            color = Color(0xFF1E3A5F),
+            topLeft = Offset(w * 0.41f, h * 0.38f),
+            size = Size(w * 0.18f, h * 0.22f),
+            cornerRadius = CornerRadius(w * 0.04f),
+        )
+    }
+}
+
+/**
+ * 1-2-3 Leaderboard Podium icon matching <PodiumIcon /> from commit 76483f68.
+ */
+@Composable
+fun PodiumGraphic(modifier: Modifier = Modifier, size: Dp = 26.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        // 2nd (left)
+        drawRoundRect(Color(0xFFE2E8F0), Offset(w * 0.08f, h * 0.44f), Size(w * 0.26f, h * 0.48f), CornerRadius(3f))
+        drawRoundRect(FragOutline, Offset(w * 0.08f, h * 0.44f), Size(w * 0.26f, h * 0.48f), CornerRadius(3f), style = Stroke(2f))
+        // 1st (center)
+        drawRoundRect(FragAmber, Offset(w * 0.37f, h * 0.20f), Size(w * 0.26f, h * 0.72f), CornerRadius(3f))
+        drawRoundRect(FragOutline, Offset(w * 0.37f, h * 0.20f), Size(w * 0.26f, h * 0.72f), CornerRadius(3f), style = Stroke(2f))
+        // 3rd (right)
+        drawRoundRect(Color(0xFFFB923C), Offset(w * 0.66f, h * 0.56f), Size(w * 0.26f, h * 0.36f), CornerRadius(3f))
+        drawRoundRect(FragOutline, Offset(w * 0.66f, h * 0.56f), Size(w * 0.26f, h * 0.36f), CornerRadius(3f), style = Stroke(2f))
+    }
+}
+
+/**
+ * Target bullseye event badge matching <TargetBadgeIcon /> from commit 76483f68.
+ */
+@Composable
+fun TargetBadgeGraphic(modifier: Modifier = Modifier, size: Dp = 28.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val c = center
+        val r = this.size.minDimension * 0.46f
+        drawCircle(Color(0xFFEF4444), r, c)
+        drawCircle(Color.White, r * 0.68f, c)
+        drawCircle(Color(0xFFEF4444), r * 0.36f, c)
+        drawCircle(FragOutline, r, c, style = Stroke(2.5f))
+    }
+}
+
+/**
+ * Cute Piggy Bank graphic matching <PiggyBankIcon /> from commit 76483f68.
+ */
+@Composable
+fun PiggyBankGraphic(modifier: Modifier = Modifier, size: Dp = 36.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        // Body
+        drawOval(
+            brush = Brush.verticalGradient(listOf(Color(0xFFF9A8D4), Color(0xFFDB2777))),
+            topLeft = Offset(w * 0.14f, h * 0.28f),
+            size = Size(w * 0.72f, h * 0.54f),
+        )
+        drawOval(
+            color = FragOutline,
+            topLeft = Offset(w * 0.14f, h * 0.28f),
+            size = Size(w * 0.72f, h * 0.54f),
+            style = Stroke(width = w * 0.06f),
+        )
+        // Snout
+        drawOval(Color(0xFFFBCFE8), Offset(w * 0.76f, h * 0.46f), Size(w * 0.18f, h * 0.20f))
+        drawOval(FragOutline, Offset(w * 0.76f, h * 0.46f), Size(w * 0.18f, h * 0.20f), style = Stroke(width = w * 0.05f))
+        // Coin slot on top + peeking gold coin
+        drawCircle(FragAmber, w * 0.13f, Offset(w * 0.50f, h * 0.24f))
+        drawCircle(FragOutline, w * 0.13f, Offset(w * 0.50f, h * 0.24f), style = Stroke(width = w * 0.045f))
+        drawLine(FragOutline, Offset(w * 0.38f, h * 0.32f), Offset(w * 0.62f, h * 0.32f), strokeWidth = w * 0.06f, cap = StrokeCap.Round)
+        // Eye
+        drawCircle(FragOutline, w * 0.045f, Offset(w * 0.66f, h * 0.46f))
+    }
+}
+
+

@@ -1,5 +1,7 @@
 package com.example.ui.game
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,16 +25,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
@@ -46,6 +52,7 @@ import com.example.data.*
 import com.example.game.ArenaEngine
 import com.example.gl.ArenaGLView
 import com.example.gl.captureGLFrame
+import com.example.gl.projectWorldMarkers
 import com.example.ui.ActiveMatchConfig
 import com.example.ui.FraggoUiState
 import com.example.ui.FraggoViewModel
@@ -84,24 +91,42 @@ fun FraggoMatchScreen(
     var glFrame by remember(engine) { mutableStateOf(engine.captureGLFrame(state.lobby.cameraMode)) }
     var showScoreboard by remember { mutableStateOf(false) }
 
-    // Feedback flashes
+    val haptic = LocalHapticFeedback.current
     var hitMarkerVisible by remember { mutableStateOf(false) }
     var hurtVignetteAlpha by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(hud.hitMarkerId) {
         if (hud.hitMarkerId > 0L) {
             hitMarkerVisible = true
-            delay(160L)
+            if (hud.hitMarkerElim) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            } else if (hud.hitMarkerCrit) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            delay(if (hud.hitMarkerElim) 220L else 155L)
             hitMarkerVisible = false
         }
     }
     LaunchedEffect(hud.hurtFlashId) {
         if (hud.hurtFlashId > 0L) {
-            hurtVignetteAlpha = 0.55f
+            hurtVignetteAlpha = 0.58f
             delay(180L)
             hurtVignetteAlpha = 0f
         }
     }
+
+    val lowHpPulse by rememberInfiniteTransition(label = "low_hp").animateFloat(
+        initialValue = 0.14f,
+        targetValue = 0.42f,
+        animationSpec = infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "low_hp_a",
+    )
+    val ultReadyPulse by rememberInfiniteTransition(label = "ult_pulse").animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.09f,
+        animationSpec = infiniteRepeatable(tween(640, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "ult_s",
+    )
 
     // Keep live settings synced into engine
     SideEffect {
@@ -179,42 +204,126 @@ fun FraggoMatchScreen(
             )
         }
 
-        // 4. Hurt red vignette flash
-        if (hurtVignetteAlpha > 0.01f) {
+        // 4. Screen Status Vignettes (Hurt Flash, Low-HP Heartbeat, Overcharge Glow)
+        val hpRatio = hud.hp.toFloat() / hud.maxHp.coerceAtLeast(1)
+        if (hud.overcharged) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
-                            colors = listOf(Color.Transparent, FragCrimson.copy(alpha = hurtVignetteAlpha)),
+                            colors = listOf(Color.Transparent, FragCyan.copy(alpha = 0.24f)),
+                        )
+                    ),
+            )
+        }
+        val activeHurtAlpha = if (hpRatio < 0.32f && hud.hp > 0) maxOf(hurtVignetteAlpha, lowHpPulse) else hurtVignetteAlpha
+        if (activeHurtAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color.Transparent, FragCrimson.copy(alpha = activeHurtAlpha)),
                         )
                     ),
             )
         }
 
-        // 5. Center crosshair, hitmarker & directional damage arc
+        // 4b. Floating 3D World-Space Hero & Structure HP Bars
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val maxW = with(density) { maxWidth.toPx() }
+            val maxH = with(density) { maxHeight.toPx() }
+            val aspect = (maxW / maxH.coerceAtLeast(1f))
+            val worldMarkers = remember(glFrame, aspect) { projectWorldMarkers(glFrame, aspect) }
+            worldMarkers.forEach { m ->
+                val barCol = if (m.isEnemy) FragRose else FragSky
+                val barW = if (m.isStructure) 58.dp else 44.dp
+                Column(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = (m.screenXFrac * maxW).roundToInt() - with(density) { (barW * 0.5f).roundToPx() },
+                                y = (m.screenYFrac * maxH).roundToInt(),
+                            )
+                        }
+                        .width(barW),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = m.label,
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = if (m.isStructure) 8.sp else 9.sp,
+                        color = if (m.isEnemy) Color(0xFFFECDD3) else Color(0xFFBAE6FD),
+                        maxLines = 1,
+                        lineHeight = 9.sp,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (m.isStructure) 6.dp else 5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color.Black.copy(alpha = 0.78f))
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(3.dp)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(m.hpFrac)
+                                .background(barCol),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Center dynamic crosshair, reload arc, hitmarker & directional damage arc
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(120.dp)) {
+            Canvas(modifier = Modifier.size(136.dp)) {
                 val cx = size.width * 0.5f
                 val cy = size.height * 0.5f
                 val crossCol = if (hud.targetLocked) FragAmber else Color.White
                 if (!(hud.isAiming && hud.scopeType == "scope")) {
-                    val gap = if (hud.targetLocked) 6f else 9f
-                    val len = 10f
+                    val spread = hud.screenShake * 14f
+                    val gap = (if (hud.targetLocked) 5f else 9f) + spread
+                    val len = 11f
                     drawLine(crossCol, Offset(cx - gap - len, cy), Offset(cx - gap, cy), strokeWidth = 3f, cap = StrokeCap.Round)
                     drawLine(crossCol, Offset(cx + gap, cy), Offset(cx + gap + len, cy), strokeWidth = 3f, cap = StrokeCap.Round)
                     drawLine(crossCol, Offset(cx, cy - gap - len), Offset(cx, cy - gap), strokeWidth = 3f, cap = StrokeCap.Round)
                     drawLine(crossCol, Offset(cx, cy + gap), Offset(cx, cy + gap + len), strokeWidth = 3f, cap = StrokeCap.Round)
-                    drawCircle(crossCol, radius = 2.5f, center = Offset(cx, cy))
+                    drawCircle(crossCol, radius = 2.6f, center = Offset(cx, cy))
+                    if (hud.targetLocked) {
+                        // Crisp lock-on brackets
+                        val br = 20f
+                        drawArc(FragAmber.copy(alpha = 0.8f), -35f, 70f, false, Offset(cx - br, cy - br), Size(br * 2, br * 2), style = Stroke(2.5f, cap = StrokeCap.Round))
+                        drawArc(FragAmber.copy(alpha = 0.8f), 145f, 70f, false, Offset(cx - br, cy - br), Size(br * 2, br * 2), style = Stroke(2.5f, cap = StrokeCap.Round))
+                    }
+                }
+                if (hud.reloading) {
+                    val rr = 22f
+                    drawCircle(Color.White.copy(alpha = 0.25f), radius = rr, center = Offset(cx, cy), style = Stroke(3.5f))
+                    drawArc(
+                        color = FragAmber,
+                        startAngle = -90f,
+                        sweepAngle = 360f * hud.reloadProgress,
+                        useCenter = false,
+                        topLeft = Offset(cx - rr, cy - rr),
+                        size = Size(rr * 2, rr * 2),
+                        style = Stroke(width = 3.5f, cap = StrokeCap.Round),
+                    )
                 }
                 if (hitMarkerVisible) {
                     val hmCol = if (hud.hitMarkerElim) FragCrimson else if (hud.hitMarkerCrit) FragAmber else Color.White
                     val r1 = 8f
-                    val r2 = 18f
-                    drawLine(hmCol, Offset(cx - r2, cy - r2), Offset(cx - r1, cy - r1), strokeWidth = 3.5f, cap = StrokeCap.Round)
-                    drawLine(hmCol, Offset(cx + r2, cy - r2), Offset(cx + r1, cy - r1), strokeWidth = 3.5f, cap = StrokeCap.Round)
-                    drawLine(hmCol, Offset(cx - r2, cy + r2), Offset(cx - r1, cy + r1), strokeWidth = 3.5f, cap = StrokeCap.Round)
-                    drawLine(hmCol, Offset(cx + r2, cy + r2), Offset(cx + r1, cy + r1), strokeWidth = 3.5f, cap = StrokeCap.Round)
+                    val r2 = if (hud.hitMarkerElim) 22f else 18f
+                    drawLine(hmCol, Offset(cx - r2, cy - r2), Offset(cx - r1, cy - r1), strokeWidth = 3.8f, cap = StrokeCap.Round)
+                    drawLine(hmCol, Offset(cx + r2, cy - r2), Offset(cx + r1, cy - r1), strokeWidth = 3.8f, cap = StrokeCap.Round)
+                    drawLine(hmCol, Offset(cx - r2, cy + r2), Offset(cx - r1, cy + r1), strokeWidth = 3.8f, cap = StrokeCap.Round)
+                    drawLine(hmCol, Offset(cx + r2, cy + r2), Offset(cx + r1, cy + r1), strokeWidth = 3.8f, cap = StrokeCap.Round)
+                    if (hud.hitMarkerElim) {
+                        drawCircle(FragCrimson.copy(alpha = 0.65f), radius = 28f, center = Offset(cx, cy), style = Stroke(3f))
+                    }
                 }
                 val indAngle = hud.hitIndicatorAngle
                 if (indAngle != null && hud.hitIndicatorAlpha > 0.05f) {
@@ -224,9 +333,9 @@ fun FraggoMatchScreen(
                         startAngle = deg - 22f,
                         sweepAngle = 44f,
                         useCenter = false,
-                        topLeft = Offset(cx - 46f, cy - 46f),
-                        size = Size(92f, 92f),
-                        style = Stroke(width = 6f, cap = StrokeCap.Round),
+                        topLeft = Offset(cx - 50f, cy - 50f),
+                        size = Size(100f, 100f),
+                        style = Stroke(width = 6.5f, cap = StrokeCap.Round),
                     )
                 }
             }
@@ -237,13 +346,15 @@ fun FraggoMatchScreen(
             val maxW = with(density) { maxWidth.toPx() }
             val maxH = with(density) { maxHeight.toPx() }
             hud.popups.forEach { pop ->
-                val rise = (1f - (pop.life / 0.72f)).coerceIn(0f, 1f) * 34f
+                val prog = (1f - (pop.life / 0.72f)).coerceIn(0f, 1f)
+                val rise = prog * 42f
+                val popScale = if (prog < 0.18f) 1.35f - prog * 1.5f else 1f
                 Text(
                     text = if (pop.crit) "${pop.value}!" else "${pop.value}",
                     fontFamily = DisplayFont,
                     fontWeight = FontWeight.Black,
                     fontStyle = FontStyle.Italic,
-                    fontSize = if (pop.crit) 20.sp else 15.sp,
+                    fontSize = if (pop.crit) 22.sp else 16.sp,
                     color = Color(pop.colorHex),
                     modifier = Modifier
                         .offset {
@@ -251,6 +362,10 @@ fun FraggoMatchScreen(
                                 x = (pop.screenXFrac * maxW).roundToInt(),
                                 y = (pop.screenYFrac * maxH - rise).roundToInt(),
                             )
+                        }
+                        .graphicsLayer {
+                            scaleX = popScale
+                            scaleY = popScale
                         }
                         .alpha((pop.life / 0.72f).coerceIn(0f, 1f)),
                 )
@@ -300,23 +415,32 @@ fun FraggoMatchScreen(
                 }
             }
 
-            // ---------- TOP-CENTER: Scoreboard Pill ----------
+            // ---------- TOP-CENTER: Sleek Esports Scoreboard Pill with Core HP Bars ----------
+            val urgentTime = hud.timeRemaining <= 30f
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
+                    .shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = FragOutline)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(FragOutline.copy(alpha = 0.88f))
-                    .border(2.dp, FragSky.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .background(Brush.verticalGradient(listOf(Color(0xEE0F234B), FragOutline.copy(alpha = 0.94f))))
+                    .border(2.dp, if (urgentTime) FragCrimson else FragSky.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Blue side
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (!engine.isDuel && !engine.isPractice) {
-                        StructurePips(hud.blueBunkersAlive, hud.blueCoreAlive, FragSky)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (!engine.isDuel && !engine.isPractice) {
+                            StructurePips(hud.blueBunkersAlive, hud.blueCoreAlive, FragSky)
+                        }
+                        Text("${hud.blueScore}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 21.sp, color = FragSky, lineHeight = 20.sp)
                     }
-                    Text("${hud.blueScore}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 20.sp, color = FragSky)
+                    if (!engine.isDuel && !engine.isPractice) {
+                        Box(modifier = Modifier.width(56.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF0F172A))) {
+                            Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(hud.blueCoreHpFrac).background(FragSky))
+                        }
+                    }
                 }
 
                 // Clock + Kills
@@ -325,9 +449,9 @@ fun FraggoMatchScreen(
                         text = formatMatchClock(hud.timeRemaining),
                         fontFamily = DisplayFont,
                         fontWeight = FontWeight.Black,
-                        fontSize = 15.sp,
-                        color = FragAmber,
-                        lineHeight = 15.sp,
+                        fontSize = 17.sp,
+                        color = if (urgentTime) FragCrimson else FragAmber,
+                        lineHeight = 16.sp,
                     )
                     Text(
                         text = if (engine.isDuel) "${hud.blueKills}/5 – ${hud.redKills}/5" else "${hud.blueKills} – ${hud.redKills}",
@@ -340,24 +464,37 @@ fun FraggoMatchScreen(
                 }
 
                 // Red side
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${hud.redScore}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 20.sp, color = FragRose)
+                Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("${hud.redScore}", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 21.sp, color = FragRose, lineHeight = 20.sp)
+                        if (!engine.isDuel && !engine.isPractice) {
+                            StructurePips(hud.redBunkersAlive, hud.redCoreAlive, FragRose)
+                        }
+                    }
                     if (!engine.isDuel && !engine.isPractice) {
-                        StructurePips(hud.redBunkersAlive, hud.redCoreAlive, FragRose)
+                        Box(modifier = Modifier.width(56.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF0F172A))) {
+                            Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(hud.redCoreHpFrac).background(FragRose))
+                        }
                     }
                 }
             }
 
-            // ---------- Banner (Elim / Multi-Kill / Ability / Mode) ----------
-            if (hud.bannerText.isNotEmpty()) {
+            // ---------- Animated Esports Banner (Elim / Multi-Kill / Ability / Mode) ----------
+            AnimatedVisibility(
+                visible = hud.bannerText.isNotEmpty(),
+                enter = scaleIn(initialScale = 0.72f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) + fadeIn(tween(120)),
+                exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(180)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 50.dp),
+            ) {
                 Column(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(FragOutline.copy(alpha = 0.88f))
-                        .border(2.dp, Color(hud.bannerColorHex), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                        .shadow(8.dp, RoundedCornerShape(12.dp), ambientColor = Color(hud.bannerColorHex))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brush.horizontalGradient(listOf(FragOutline.copy(alpha = 0.92f), Color(0xEE172554), FragOutline.copy(alpha = 0.92f))))
+                        .border(2.5.dp, Color(hud.bannerColorHex), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 18.dp, vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -365,13 +502,13 @@ fun FraggoMatchScreen(
                         fontFamily = DisplayFont,
                         fontWeight = FontWeight.Black,
                         fontStyle = FontStyle.Italic,
-                        fontSize = 20.sp,
+                        fontSize = 22.sp,
                         color = Color(hud.bannerColorHex),
-                        lineHeight = 20.sp,
+                        lineHeight = 22.sp,
                     )
                     if (hud.bannerSub.isNotEmpty()) {
                         Text(
-                            text = hud.bannerSub,
+                            text = hud.bannerSub.uppercase(),
                             fontFamily = BodyFont,
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp,
@@ -594,19 +731,32 @@ fun FraggoMatchScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .size(width = 204.dp, height = 166.dp),
+                    .size(width = 212.dp, height = 172.dp),
             ) {
-                // ULT
+                val ultReady = hud.ultimatePct >= 1f
+                // ULT (pulses gold when ready!)
                 ActionCircleButton(
-                    label = if (hud.ultimatePct >= 1f) "ULT!" else "${(hud.ultimatePct * 100).toInt()}%",
+                    label = if (ultReady) "ULT!" else "${(hud.ultimatePct * 100).toInt()}%",
                     icon = Icons.Filled.AutoAwesome,
-                    size = 50.dp,
-                    fillColor = if (hud.ultimatePct >= 1f) FragAmber else Color(0xFF334155),
-                    contentColor = if (hud.ultimatePct >= 1f) FragOutline else Color.White,
-                    borderColor = if (hud.ultimatePct >= 1f) Color.White else FragAmber.copy(alpha = 0.45f),
+                    size = 52.dp,
+                    fillColor = if (ultReady) FragAmber else Color(0xFF334155),
+                    contentColor = if (ultReady) FragOutline else Color.White,
+                    borderColor = if (ultReady) Color.White else FragAmber.copy(alpha = 0.45f),
                     progress = hud.ultimatePct,
-                    onClick = { engine.triggerUltimate() },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 6.dp).testTag("ultimate_button"),
+                    onClick = {
+                        if (ultReady) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        engine.triggerUltimate()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 6.dp)
+                        .graphicsLayer {
+                            if (ultReady) {
+                                scaleX = ultReadyPulse
+                                scaleY = ultReadyPulse
+                            }
+                        }
+                        .testTag("ultimate_button"),
                 )
                 // SKL
                 ActionCircleButton(
@@ -617,8 +767,11 @@ fun FraggoMatchScreen(
                     contentColor = if (hud.abilityReadyPct >= 1f) FragOutline else Color.White,
                     borderColor = FragSky,
                     progress = hud.abilityReadyPct,
-                    onClick = { engine.triggerAbility() },
-                    modifier = Modifier.align(Alignment.TopCenter).padding(end = 20.dp, top = 16.dp).testTag("skill_button"),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        engine.triggerAbility()
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(end = 22.dp, top = 16.dp).testTag("skill_button"),
                 )
                 // JMP
                 ActionCircleButton(
@@ -628,7 +781,10 @@ fun FraggoMatchScreen(
                     fillColor = FragBlueDeep,
                     contentColor = Color.White,
                     borderColor = FragCyan,
-                    onClick = { engine.triggerJump() },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        engine.triggerJump()
+                    },
                     modifier = Modifier.align(Alignment.CenterStart).padding(top = 12.dp).testTag("jump_button"),
                 )
                 // AIM
@@ -639,26 +795,35 @@ fun FraggoMatchScreen(
                     fillColor = if (hud.isAiming) FragAmber else Color(0xFF0F172A),
                     contentColor = if (hud.isAiming) FragOutline else FragSky,
                     borderColor = if (hud.isAiming) Color.White else FragSky,
-                    onClick = { engine.isAiming = !engine.isAiming },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        engine.isAiming = !engine.isAiming
+                    },
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 4.dp).testTag("aim_button"),
                 )
                 // RLD
                 ActionCircleButton(
-                    label = "RLD",
+                    label = if (hud.reloading) "${(hud.reloadProgress * 100).toInt()}%" else "RLD",
                     icon = Icons.Filled.Refresh,
                     size = 48.dp,
-                    fillColor = Color(0xFF1E293B),
+                    fillColor = if (hud.reloading) Color(0xFF451A03) else Color(0xFF1E293B),
                     contentColor = FragAmber,
-                    borderColor = FragAmber.copy(alpha = 0.7f),
-                    onClick = { engine.triggerReload() },
+                    borderColor = FragAmber.copy(alpha = if (hud.reloading) 1f else 0.7f),
+                    progress = if (hud.reloading) hud.reloadProgress else 1f,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        engine.triggerReload()
+                    },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = 24.dp).testTag("reload_button"),
                 )
-                // Big Crimson FIRE press-and-hold button
+                // Big Crimson FIRE press-and-hold button with live ammo sweep ring
+                val ammoPct = (hud.ammo.toFloat() / hud.maxAmmo.coerceAtLeast(1)).coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 4.dp, bottom = 12.dp)
-                        .size(76.dp)
+                        .padding(end = 4.dp, bottom = 10.dp)
+                        .size(80.dp)
+                        .shadow(8.dp, CircleShape, ambientColor = FragCrimson, spotColor = FragCrimson)
                         .clip(CircleShape)
                         .background(Brush.radialGradient(listOf(FragRose, FragCrimson, Color(0xFF991B1B))))
                         .border(3.dp, Color.White, CircleShape)
@@ -666,6 +831,7 @@ fun FraggoMatchScreen(
                         .pointerInput(engine) {
                             detectTapGestures(
                                 onPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     engine.firing = true
                                     try {
                                         tryAwaitRelease()
@@ -677,6 +843,22 @@ fun FraggoMatchScreen(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                        drawArc(
+                            color = Color.White.copy(alpha = 0.25f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            style = Stroke(width = 4.5f),
+                        )
+                        drawArc(
+                            color = if (hud.reloading) FragAmber else Color.White,
+                            startAngle = -90f,
+                            sweepAngle = 360f * (if (hud.reloading) hud.reloadProgress else ammoPct),
+                            useCenter = false,
+                            style = Stroke(width = 4.5f, cap = StrokeCap.Round),
+                        )
+                    }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Filled.GpsFixed, contentDescription = "Fire", tint = Color.White, modifier = Modifier.size(28.dp))
                         Text("FIRE", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
@@ -740,6 +922,7 @@ fun FraggoMatchScreen(
             state.lastResult?.let { res ->
                 MatchResultOverlay(
                     result = res,
+                    mvpHeroId = hud.controlledHeroId,
                     onPlayAgain = {
                         restartKey++
                         vm.startMatch(config.mode, heroIdOverride = config.playerHeroId, duelRivalHeroId = config.duelRivalHeroId, withCountdown = config.mode == MatchMode.DUEL_1V1)
