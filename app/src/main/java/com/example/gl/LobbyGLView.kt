@@ -390,6 +390,12 @@ class InteractiveLobbyGLSurfaceView(
         }
     }
 
+    override fun performClick(): Boolean {
+        super.performClick()
+        onTapHero?.invoke()
+        return true
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -410,8 +416,8 @@ class InteractiveLobbyGLSurfaceView(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 renderer.isDragging = false
-                if (!moved && event.actionMasked == MotionEvent.ACTION_UP && onTapHero != null) {
-                    onTapHero.invoke()
+                if (!moved && event.actionMasked == MotionEvent.ACTION_UP) {
+                    performClick()
                 }
                 return true
             }

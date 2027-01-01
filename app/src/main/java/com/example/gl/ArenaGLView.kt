@@ -337,82 +337,82 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         if (propsStage == 0) {
             propsStage = 1
             // 3. Detailed Coastal Modern Architecture, Cover Walls & Floodlight Gantries
-        val prB = GLMeshBuilder()
-        for (obs in FraggoData.ARENA_OBSTACLES) {
-            val cx = (obs.minX + obs.maxX) * 0.5f
-            val cz = (obs.minZ + obs.maxZ) * 0.5f
-            val sx = obs.maxX - obs.minX
-            val sz = obs.maxZ - obs.minZ
-            val h = obs.height
-            val neonCol = when {
-                obs.style == "platform" -> 0xFACC15L
-                cz > 0f -> 0x38BDF8L
-                cz < 0f -> 0xFB7185L
-                else -> 0xF472B6L
-            }
-            when (obs.style) {
-                "house" -> {
-                    val facadeCol = if (cz > 0f) 0x2C3A52L else 0x4A2B3FL
-                    val plinthCol = 0x1A202CL
-                    // Base concrete plinth
-                    prB.addBox(cx, 0.35f, cz, sx + 0.2f, 0.7f, sz + 0.2f, plinthCol)
-                    // Main Art Deco body
-                    prB.addBox(cx, h * 0.5f, cz, sx, h, sz, facadeCol)
-                    // Recessed glass window bands
-                    val floors = (h / 1.6f).toInt().coerceAtLeast(2)
-                    for (fl in 1 until floors) {
-                        val wy = fl * (h / floors)
-                        prB.addBox(cx, wy, cz, sx + 0.08f, 0.55f, sz + 0.08f, 0x132642L)
-                        // Subtle warm interior window glow strips
-                        prB.addBox(cx, wy, cz, sx + 0.11f, 0.14f, sz + 0.11f, if (fl % 2 == 0) 0xFDBA74L else neonCol, emissive = 0.65f)
+            val prB = GLMeshBuilder()
+            for (obs in FraggoData.ARENA_OBSTACLES) {
+                val cx = (obs.minX + obs.maxX) * 0.5f
+                val cz = (obs.minZ + obs.maxZ) * 0.5f
+                val sx = obs.maxX - obs.minX
+                val sz = obs.maxZ - obs.minZ
+                val h = obs.height
+                val neonCol = when {
+                    obs.style == "platform" -> 0xFACC15L
+                    cz > 0f -> 0x38BDF8L
+                    cz < 0f -> 0xFB7185L
+                    else -> 0xF472B6L
+                }
+                when (obs.style) {
+                    "house" -> {
+                        val facadeCol = if (cz > 0f) 0x2C3A52L else 0x4A2B3FL
+                        val plinthCol = 0x1A202CL
+                        // Base concrete plinth
+                        prB.addBox(cx, 0.35f, cz, sx + 0.2f, 0.7f, sz + 0.2f, plinthCol)
+                        // Main Art Deco body
+                        prB.addBox(cx, h * 0.5f, cz, sx, h, sz, facadeCol)
+                        // Recessed glass window bands
+                        val floors = (h / 1.6f).toInt().coerceAtLeast(2)
+                        for (fl in 1 until floors) {
+                            val wy = fl * (h / floors)
+                            prB.addBox(cx, wy, cz, sx + 0.08f, 0.55f, sz + 0.08f, 0x132642L)
+                            // Subtle warm interior window glow strips
+                            prB.addBox(cx, wy, cz, sx + 0.11f, 0.14f, sz + 0.11f, if (fl % 2 == 0) 0xFDBA74L else neonCol, emissive = 0.65f)
+                        }
+                        // Overhanging roof cornice + neon parapet + rooftop HVAC unit
+                        prB.addBox(cx, h + 0.16f, cz, sx + 0.55f, 0.32f, sz + 0.55f, 0x1E2636L)
+                        prB.addBox(cx, h + 0.36f, cz, sx + 0.42f, 0.10f, sz + 0.42f, neonCol, emissive = 0.88f)
+                        prB.addBox(cx - sx * 0.18f, h + 0.62f, cz, sx * 0.32f, 0.44f, sz * 0.32f, 0x334155L)
                     }
-                    // Overhanging roof cornice + neon parapet + rooftop HVAC unit
-                    prB.addBox(cx, h + 0.16f, cz, sx + 0.55f, 0.32f, sz + 0.55f, 0x1E2636L)
-                    prB.addBox(cx, h + 0.36f, cz, sx + 0.42f, 0.10f, sz + 0.42f, neonCol, emissive = 0.88f)
-                    prB.addBox(cx - sx * 0.18f, h + 0.62f, cz, sx * 0.32f, 0.44f, sz * 0.32f, 0x334155L)
-                }
-                "platform" -> {
-                    // Elevated concrete deck with steel side girders & glowing trim
-                    prB.addBox(cx, h * 0.5f - 0.1f, cz, sx - 0.2f, h - 0.2f, sz - 0.2f, 0x283244L)
-                    prB.addBox(cx, h - 0.14f, cz, sx + 0.22f, 0.28f, sz + 0.22f, 0x3B4659L)
-                    prB.addBox(cx, h + 0.04f, cz, sx + 0.28f, 0.09f, sz + 0.28f, neonCol, emissive = 0.78f)
-                }
-                "pillar" -> {
-                    // Fluted modern stadium column with capital & glowing band
-                    prB.addBox(cx, 0.35f, cz, sx + 0.35f, 0.7f, sz + 0.35f, 0x1B2230L)
-                    prB.addBox(cx, h * 0.5f, cz, sx, h, sz, 0x3F4B60L)
-                    prB.addBox(cx, h * 0.55f, cz, sx + 0.12f, 0.24f, sz + 0.12f, neonCol, emissive = 0.88f)
-                    prB.addBox(cx, h + 0.16f, cz, sx + 0.36f, 0.32f, sz + 0.36f, 0x1E2636L)
-                    prB.addBox(cx, h + 0.36f, cz, sx + 0.22f, 0.12f, sz + 0.22f, neonCol, emissive = 0.92f)
-                }
-                else -> {
-                    // Beveled concrete jersey barrier with yellow-black / team hazard strip
-                    prB.addBox(cx, 0.22f, cz, sx + 0.26f, 0.44f, sz + 0.26f, 0x1F2735L)
-                    prB.addBox(cx, h * 0.52f, cz, sx, h * 0.88f, sz, 0x344156L)
-                    prB.addBox(cx, h * 0.72f, cz, sx + 0.10f, 0.14f, sz + 0.10f, 0xFACC15L, emissive = 0.42f)
-                    prB.addBox(cx, h + 0.08f, cz, sx + 0.18f, 0.18f, sz + 0.18f, neonCol, emissive = 0.80f)
+                    "platform" -> {
+                        // Elevated concrete deck with steel side girders & glowing trim
+                        prB.addBox(cx, h * 0.5f - 0.1f, cz, sx - 0.2f, h - 0.2f, sz - 0.2f, 0x283244L)
+                        prB.addBox(cx, h - 0.14f, cz, sx + 0.22f, 0.28f, sz + 0.22f, 0x3B4659L)
+                        prB.addBox(cx, h + 0.04f, cz, sx + 0.28f, 0.09f, sz + 0.28f, neonCol, emissive = 0.78f)
+                    }
+                    "pillar" -> {
+                        // Fluted modern stadium column with capital & glowing band
+                        prB.addBox(cx, 0.35f, cz, sx + 0.35f, 0.7f, sz + 0.35f, 0x1B2230L)
+                        prB.addBox(cx, h * 0.5f, cz, sx, h, sz, 0x3F4B60L)
+                        prB.addBox(cx, h * 0.55f, cz, sx + 0.12f, 0.24f, sz + 0.12f, neonCol, emissive = 0.88f)
+                        prB.addBox(cx, h + 0.16f, cz, sx + 0.36f, 0.32f, sz + 0.36f, 0x1E2636L)
+                        prB.addBox(cx, h + 0.36f, cz, sx + 0.22f, 0.12f, sz + 0.22f, neonCol, emissive = 0.92f)
+                    }
+                    else -> {
+                        // Beveled concrete jersey barrier with yellow-black / team hazard strip
+                        prB.addBox(cx, 0.22f, cz, sx + 0.26f, 0.44f, sz + 0.26f, 0x1F2735L)
+                        prB.addBox(cx, h * 0.52f, cz, sx, h * 0.88f, sz, 0x344156L)
+                        prB.addBox(cx, h * 0.72f, cz, sx + 0.10f, 0.14f, sz + 0.10f, 0xFACC15L, emissive = 0.42f)
+                        prB.addBox(cx, h + 0.08f, cz, sx + 0.18f, 0.18f, sz + 0.18f, neonCol, emissive = 0.80f)
+                    }
                 }
             }
-        }
-        // Perimeter stadium low walls with glass rail caps
-        prB.addBox(0f, 2.2f, -hl - 1.2f, hw * 2f + 4f, 4.4f, 1.8f, 0x1E2638L)
-        prB.addBox(0f, 4.5f, -hl - 1.2f, hw * 2f + 4f, 0.24f, 2.1f, 0xFB7185L, emissive = 0.82f)
-        prB.addBox(0f, 2.2f, hl + 1.2f, hw * 2f + 4f, 4.4f, 1.8f, 0x1E2638L)
-        prB.addBox(0f, 4.5f, hl + 1.2f, hw * 2f + 4f, 0.24f, 2.1f, 0x38BDF8L, emissive = 0.82f)
-        prB.addBox(-hw - 1.2f, 2.2f, 0f, 1.8f, 4.4f, hl * 2f + 4f, 0x1B2335L)
-        prB.addBox(-hw - 1.2f, 4.5f, 0f, 2.1f, 0.24f, hl * 2f + 4f, 0xFACC15L, emissive = 0.76f)
-        prB.addBox(hw + 1.2f, 2.2f, 0f, 1.8f, 4.4f, hl * 2f + 4f, 0x1B2335L)
-        prB.addBox(hw + 1.2f, 4.5f, 0f, 2.1f, 0.24f, hl * 2f + 4f, 0xF472B6L, emissive = 0.76f)
+            // Perimeter stadium low walls with glass rail caps
+            prB.addBox(0f, 2.2f, -hl - 1.2f, hw * 2f + 4f, 4.4f, 1.8f, 0x1E2638L)
+            prB.addBox(0f, 4.5f, -hl - 1.2f, hw * 2f + 4f, 0.24f, 2.1f, 0xFB7185L, emissive = 0.82f)
+            prB.addBox(0f, 2.2f, hl + 1.2f, hw * 2f + 4f, 4.4f, 1.8f, 0x1E2638L)
+            prB.addBox(0f, 4.5f, hl + 1.2f, hw * 2f + 4f, 0.24f, 2.1f, 0x38BDF8L, emissive = 0.82f)
+            prB.addBox(-hw - 1.2f, 2.2f, 0f, 1.8f, 4.4f, hl * 2f + 4f, 0x1B2335L)
+            prB.addBox(-hw - 1.2f, 4.5f, 0f, 2.1f, 0.24f, hl * 2f + 4f, 0xFACC15L, emissive = 0.76f)
+            prB.addBox(hw + 1.2f, 2.2f, 0f, 1.8f, 4.4f, hl * 2f + 4f, 0x1B2335L)
+            prB.addBox(hw + 1.2f, 4.5f, 0f, 2.1f, 0.24f, hl * 2f + 4f, 0xF472B6L, emissive = 0.76f)
 
-        // Sleek stadium floodlight towers & glowing street lamps
-        for (zPos in listOf(-36f, -12f, 12f, 36f)) {
-            for (xSide in listOf(-hw - 2.4f, hw + 2.4f)) {
-                prB.addCylinder(xSide, 9.5f, zPos, 0.36f, 0.62f, 19f, 0x2B3447L, segments = 8)
-                prB.addBox(xSide, 19.2f, zPos, 3.0f, 0.85f, 4.2f, 0x181E2CL)
-                prB.addBox(xSide, 19.2f, zPos, 3.1f, 0.36f, 3.8f, if (zPos >= 0) 0xFDE68AL else 0xF9A8D4L, emissive = 1.0f)
+            // Sleek stadium floodlight towers & glowing street lamps
+            for (zPos in listOf(-36f, -12f, 12f, 36f)) {
+                for (xSide in listOf(-hw - 2.4f, hw + 2.4f)) {
+                    prB.addCylinder(xSide, 9.5f, zPos, 0.36f, 0.62f, 19f, 0x2B3447L, segments = 8)
+                    prB.addBox(xSide, 19.2f, zPos, 3.0f, 0.85f, 4.2f, 0x181E2CL)
+                    prB.addBox(xSide, 19.2f, zPos, 3.1f, 0.36f, 3.8f, if (zPos >= 0) 0xFDE68AL else 0xF9A8D4L, emissive = 1.0f)
+                }
             }
-        }
-        arenaProps = prB.build()
+            arenaProps = prB.build()
             return false
         }
         if (propsStage == 1) {

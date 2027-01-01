@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import android.util.Log
+import androidx.core.content.edit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -164,31 +165,31 @@ class FraggoRepository(context: Context) {
         runCatching {
             val encoded = json.encodeToString(safeProfile)
             db.writeSave(FraggoLocalDatabase.KEY_PROFILE, encoded, ts)
-            prefs.edit()
-                .putString(KEY_PROFILE, encoded)
-                .putLong(KEY_LAST_SAVED_MS, ts)
-                .putInt(KEY_BACKUP_COINS, safeProfile.coins)
-                .putInt(KEY_BACKUP_GEMS, safeProfile.gems)
-                .putInt(KEY_BACKUP_TROPHIES, safeProfile.trophies)
-                .putInt(KEY_BACKUP_BEST_SCORE, safeProfile.bestScore)
-                .putInt(KEY_BACKUP_WINS, safeProfile.wins)
-                .putInt(KEY_BACKUP_MATCHES, safeProfile.matches)
-                .putInt(KEY_BACKUP_TOTAL_ELIMS, safeProfile.totalElims)
-                .putString(KEY_BACKUP_DAILY_DATE, safeProfile.dailyClaimedDate)
-                .apply()
+            prefs.edit {
+                putString(KEY_PROFILE, encoded)
+                putLong(KEY_LAST_SAVED_MS, ts)
+                putInt(KEY_BACKUP_COINS, safeProfile.coins)
+                putInt(KEY_BACKUP_GEMS, safeProfile.gems)
+                putInt(KEY_BACKUP_TROPHIES, safeProfile.trophies)
+                putInt(KEY_BACKUP_BEST_SCORE, safeProfile.bestScore)
+                putInt(KEY_BACKUP_WINS, safeProfile.wins)
+                putInt(KEY_BACKUP_MATCHES, safeProfile.matches)
+                putInt(KEY_BACKUP_TOTAL_ELIMS, safeProfile.totalElims)
+                putString(KEY_BACKUP_DAILY_DATE, safeProfile.dailyClaimedDate)
+            }
             writeAtomicBackupFile(safeProfile, cachedLobby, ts)
         }.onFailure { err ->
             Log.e(TAG, "Failed to persist profile", err)
-            prefs.edit()
-                .putInt(KEY_BACKUP_COINS, safeProfile.coins)
-                .putInt(KEY_BACKUP_GEMS, safeProfile.gems)
-                .putInt(KEY_BACKUP_TROPHIES, safeProfile.trophies)
-                .putInt(KEY_BACKUP_BEST_SCORE, safeProfile.bestScore)
-                .putInt(KEY_BACKUP_WINS, safeProfile.wins)
-                .putInt(KEY_BACKUP_MATCHES, safeProfile.matches)
-                .putInt(KEY_BACKUP_TOTAL_ELIMS, safeProfile.totalElims)
-                .putString(KEY_BACKUP_DAILY_DATE, safeProfile.dailyClaimedDate)
-                .commit()
+            prefs.edit(commit = true) {
+                putInt(KEY_BACKUP_COINS, safeProfile.coins)
+                putInt(KEY_BACKUP_GEMS, safeProfile.gems)
+                putInt(KEY_BACKUP_TROPHIES, safeProfile.trophies)
+                putInt(KEY_BACKUP_BEST_SCORE, safeProfile.bestScore)
+                putInt(KEY_BACKUP_WINS, safeProfile.wins)
+                putInt(KEY_BACKUP_MATCHES, safeProfile.matches)
+                putInt(KEY_BACKUP_TOTAL_ELIMS, safeProfile.totalElims)
+                putString(KEY_BACKUP_DAILY_DATE, safeProfile.dailyClaimedDate)
+            }
         }
     }
 
@@ -279,21 +280,21 @@ class FraggoRepository(context: Context) {
         runCatching {
             val encoded = json.encodeToString(safeLobby)
             db.writeSave(FraggoLocalDatabase.KEY_LOBBY, encoded, ts)
-            prefs.edit()
-                .putString(KEY_LOBBY, encoded)
-                .putLong(KEY_LAST_SAVED_MS, ts)
-                .putInt(KEY_BACKUP_GIFTS, safeLobby.gifts)
-                .putInt(KEY_BACKUP_SEASON_XP, safeLobby.seasonXp)
-                .putString(KEY_BACKUP_PLAYER_NAME, safeLobby.playerName)
-                .apply()
+            prefs.edit {
+                putString(KEY_LOBBY, encoded)
+                putLong(KEY_LAST_SAVED_MS, ts)
+                putInt(KEY_BACKUP_GIFTS, safeLobby.gifts)
+                putInt(KEY_BACKUP_SEASON_XP, safeLobby.seasonXp)
+                putString(KEY_BACKUP_PLAYER_NAME, safeLobby.playerName)
+            }
             writeAtomicBackupFile(cachedProfile, safeLobby, ts)
         }.onFailure { err ->
             Log.e(TAG, "Failed to persist lobby", err)
-            prefs.edit()
-                .putInt(KEY_BACKUP_GIFTS, safeLobby.gifts)
-                .putInt(KEY_BACKUP_SEASON_XP, safeLobby.seasonXp)
-                .putString(KEY_BACKUP_PLAYER_NAME, safeLobby.playerName)
-                .commit()
+            prefs.edit(commit = true) {
+                putInt(KEY_BACKUP_GIFTS, safeLobby.gifts)
+                putInt(KEY_BACKUP_SEASON_XP, safeLobby.seasonXp)
+                putString(KEY_BACKUP_PLAYER_NAME, safeLobby.playerName)
+            }
         }
     }
 
@@ -334,7 +335,7 @@ class FraggoRepository(context: Context) {
                 runCatching {
                     val encoded = json.encodeToString(rooms)
                     db.writeSave(FraggoLocalDatabase.KEY_ROOMS, encoded, System.currentTimeMillis())
-                    prefs.edit().putString(KEY_ROOMS, encoded).apply()
+                    prefs.edit { putString(KEY_ROOMS, encoded) }
                 }.onFailure { err ->
                     Log.e(TAG, "Failed to persist offline rooms", err)
                 }
@@ -356,7 +357,7 @@ class FraggoRepository(context: Context) {
 
     fun resetAllProgress(): Long = synchronized(lock) {
         db.clearAll()
-        prefs.edit().clear().commit()
+        prefs.edit { clear() }
         runCatching {
             if (backupFile.exists()) backupFile.delete()
             if (backupTmpFile.exists()) backupTmpFile.delete()
