@@ -1,13 +1,19 @@
 package com.example.gl
 
 import android.content.Context
+import android.graphics.PixelFormat
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -32,17 +38,18 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
     @Volatile var spinVelocityDeg: Float = 0f
     @Volatile var isDragging: Boolean = false
 
-    private lateinit var shader: FragGLShader
+    private var shader: FragGLShader? = null
     private val heroRigs = mutableMapOf<String, HeroGLRig>()
-    private lateinit var skyDome: GLMesh
-    private lateinit var stageFloor: GLMesh
-    private lateinit var pedestalMain: GLMesh
-    private lateinit var pedestalSide: GLMesh
-    private lateinit var haloRing: GLMesh
-    private lateinit var backdropCity: GLMesh
-    private lateinit var backdropPalms: GLMesh
-    private lateinit var moteSphere: GLMesh
-    private lateinit var contactShadow: GLMesh
+    private var skyDome: GLMesh? = null
+    private var stageFloor: GLMesh? = null
+    private var pedestalMain: GLMesh? = null
+    private var pedestalSide: GLMesh? = null
+    private var haloRing: GLMesh? = null
+    private var backdropCity: GLMesh? = null
+    private var backdropPalms: GLMesh? = null
+    private var moteSphere: GLMesh? = null
+    private var contactShadow: GLMesh? = null
+    private var frameIndex: Int = 0
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
@@ -62,78 +69,84 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
 
         shader = FragGLShader()
         heroRigs.clear()
+        pedestalMain = null
+        pedestalSide = null
+        haloRing = null
+        backdropCity = null
+        backdropPalms = null
+        moteSphere = null
+        contactShadow = null
+        frameIndex = 0
 
-        // Atmospheric Sunset Sky Dome
+        // Fast minimal Frame-1 geometry so SurfaceSyncGroup finishes immediately
         val skyB = GLMeshBuilder()
-        skyB.addSkyDome(radius = 52f, stacks = 12, slices = 24)
+        skyB.addSkyDome(radius = 52f, stacks = 10, slices = 20)
         skyDome = skyB.build()
 
-        // Sun-washed rooftop helipad deck reflecting coastal golden hour
         val floorB = GLMeshBuilder()
-        floorB.addCylinder(0f, -0.10f, 0f, 14f, 14f, 0.20f, 0x1E3258L, segments = 44)
+        floorB.addCylinder(0f, -0.10f, 0f, 14f, 14f, 0.20f, 0x1E3258L, segments = 36)
         for (i in 0 until 8) {
             val a = i * (PI.toFloat() / 4f)
             floorB.addBox(0f, 0.008f, 0f, 22f, 0.012f, 0.06f, 0xFF6B8BL, emissive = 0.78f, rotY = a)
         }
-        floorB.addTorusRing(0f, 0.025f, 0f, 5.2f, 0.045f, 0xFFD426L, majorSegs = 48, minorSegs = 6, emissive = 0.96f)
-        floorB.addTorusRing(0f, 0.025f, 0f, 8.8f, 0.048f, 0x22E5F6L, majorSegs = 48, minorSegs = 6, emissive = 0.90f)
+        floorB.addTorusRing(0f, 0.025f, 0f, 5.2f, 0.045f, 0xFFD426L, majorSegs = 40, minorSegs = 6, emissive = 0.96f)
+        floorB.addTorusRing(0f, 0.025f, 0f, 8.8f, 0.048f, 0x22E5F6L, majorSegs = 40, minorSegs = 6, emissive = 0.90f)
         stageFloor = floorB.build()
+    }
 
-        // Multi-tier sleek metallic lead pedestal
-        val pmB = GLMeshBuilder()
-        pmB.addCylinder(0f, 0.06f, 0f, 1.62f, 1.78f, 0.12f, 0x182A52L, segments = 32)
-        pmB.addCylinder(0f, 0.17f, 0f, 1.42f, 1.54f, 0.10f, 0x28406EL, segments = 32)
-        pmB.addTorusRing(0f, 0.22f, 0f, 1.40f, 0.050f, 0xFFD426L, majorSegs = 36, minorSegs = 6, emissive = 0.98f)
-        pmB.addTorusRing(0f, 0.03f, 0f, 1.78f, 0.040f, 0xFF5C8AL, majorSegs = 36, minorSegs = 6, emissive = 0.94f)
-        pedestalMain = pmB.build()
+    private fun ensureSceneMeshes() {
+        if (pedestalMain == null) {
+            val pmB = GLMeshBuilder()
+            pmB.addCylinder(0f, 0.06f, 0f, 1.62f, 1.78f, 0.12f, 0x182A52L, segments = 28)
+            pmB.addCylinder(0f, 0.17f, 0f, 1.42f, 1.54f, 0.10f, 0x28406EL, segments = 28)
+            pmB.addTorusRing(0f, 0.22f, 0f, 1.40f, 0.050f, 0xFFD426L, majorSegs = 32, minorSegs = 6, emissive = 0.98f)
+            pmB.addTorusRing(0f, 0.03f, 0f, 1.78f, 0.040f, 0xFF5C8AL, majorSegs = 32, minorSegs = 6, emissive = 0.94f)
+            pedestalMain = pmB.build()
 
-        // Side squad pedestal
-        val psB = GLMeshBuilder()
-        psB.addCylinder(0f, 0.08f, 0f, 0.96f, 1.12f, 0.16f, 0x1E335EL, segments = 24)
-        psB.addTorusRing(0f, 0.16f, 0f, 0.96f, 0.040f, 0x22E5F6L, majorSegs = 28, minorSegs = 6, emissive = 0.94f)
-        pedestalSide = psB.build()
+            val psB = GLMeshBuilder()
+            psB.addCylinder(0f, 0.08f, 0f, 0.96f, 1.12f, 0.16f, 0x1E335EL, segments = 22)
+            psB.addTorusRing(0f, 0.16f, 0f, 0.96f, 0.040f, 0x22E5F6L, majorSegs = 24, minorSegs = 6, emissive = 0.94f)
+            pedestalSide = psB.build()
 
-        // Floating accent halo ring
-        val hB = GLMeshBuilder()
-        hB.addTorusRing(0f, 0f, 0f, 1.58f, 0.026f, 0x22D3EEL, majorSegs = 36, minorSegs = 6, emissive = 0.95f)
-        haloRing = hB.build()
+            val hB = GLMeshBuilder()
+            hB.addTorusRing(0f, 0f, 0f, 1.58f, 0.026f, 0x22D3EEL, majorSegs = 32, minorSegs = 6, emissive = 0.95f)
+            haloRing = hB.build()
 
-        // Distant Vice City skyline towers behind the lobby rooftop
-        val archB = GLMeshBuilder()
-        val towerSpecs = listOf(
-            Triple(-14f, -18f, 14f), Triple(-9.5f, -20f, 20f), Triple(-5f, -22f, 16f),
-            Triple(0f, -24f, 24f), Triple(5.5f, -21f, 18f), Triple(10f, -19f, 22f),
-            Triple(14.5f, -17f, 15f),
-        )
-        towerSpecs.forEachIndexed { i, (tx, tz, th) ->
-            val tw = 3.2f + (i % 3) * 0.7f
-            val bCol = if (i % 2 == 0) 0x1E223AL else 0x261E3CL
-            val glow = when (i % 3) { 0 -> 0xFB7185L; 1 -> 0x38BDF8L; else -> 0xFDBA74L }
-            archB.addBox(tx, th * 0.5f - 2f, tz, tw, th, tw * 0.8f, bCol)
-            archB.addBox(tx, th - 1.7f, tz, tw + 0.18f, 0.35f, tw * 0.8f + 0.18f, glow, emissive = 0.95f)
-            var wy = 2.0f
-            while (wy < th - 3.5f) {
-                archB.addBox(tx, wy, tz, tw + 0.10f, 0.22f, tw * 0.8f + 0.10f, if (wy.toInt() % 2 == 0) 0xFDE68AL else glow, emissive = 0.85f)
-                wy += 3.2f
-            }
+            val csB = GLMeshBuilder()
+            csB.addCylinder(0f, 0.008f, 0f, 0.82f, 0.82f, 0.015f, 0x0A0514L, segments = 16)
+            contactShadow = csB.build()
+            return
         }
-        backdropCity = archB.build()
+        if (backdropCity == null) {
+            val archB = GLMeshBuilder()
+            val towerSpecs = listOf(
+                Triple(-14f, -18f, 14f), Triple(-9.5f, -20f, 20f), Triple(-5f, -22f, 16f),
+                Triple(0f, -24f, 24f), Triple(5.5f, -21f, 18f), Triple(10f, -19f, 22f),
+                Triple(14.5f, -17f, 15f),
+            )
+            towerSpecs.forEachIndexed { i, (tx, tz, th) ->
+                val tw = 3.2f + (i % 3) * 0.7f
+                val bCol = if (i % 2 == 0) 0x1E223AL else 0x261E3CL
+                val glow = when (i % 3) { 0 -> 0xFB7185L; 1 -> 0x38BDF8L; else -> 0xFDBA74L }
+                archB.addBox(tx, th * 0.5f - 2f, tz, tw, th, tw * 0.8f, bCol)
+                archB.addBox(tx, th - 1.7f, tz, tw + 0.18f, 0.35f, tw * 0.8f + 0.18f, glow, emissive = 0.95f)
+                var wy = 2.0f
+                while (wy < th - 3.5f) {
+                    archB.addBox(tx, wy, tz, tw + 0.10f, 0.22f, tw * 0.8f + 0.10f, if (wy.toInt() % 2 == 0) 0xFDE68AL else glow, emissive = 0.85f)
+                    wy += 3.2f
+                }
+            }
+            backdropCity = archB.build()
 
-        // Coastal palms framing the rooftop edge
-        val pB = GLMeshBuilder()
-        pB.addPalmTree(-7.6f, 0f, -6.5f, height = 7.4f, leanX = 0.9f, leanZ = 0.4f, seed = 1)
-        pB.addPalmTree(7.8f, 0f, -6.2f, height = 7.9f, leanX = -1.0f, leanZ = 0.3f, seed = 2)
-        backdropPalms = pB.build()
+            val pB = GLMeshBuilder()
+            pB.addPalmTree(-7.6f, 0f, -6.5f, height = 7.4f, leanX = 0.9f, leanZ = 0.4f, seed = 1)
+            pB.addPalmTree(7.8f, 0f, -6.2f, height = 7.9f, leanX = -1.0f, leanZ = 0.3f, seed = 2)
+            backdropPalms = pB.build()
 
-        // Golden-hour ambient dust motes
-        val mB = GLMeshBuilder()
-        mB.addSphere(0f, 0f, 0f, 0.055f, 0.055f, 0.055f, 0xFDBA74L, stacks = 5, slices = 8, emissive = 1.0f)
-        moteSphere = mB.build()
-
-        // Ground contact shadow
-        val csB = GLMeshBuilder()
-        csB.addCylinder(0f, 0.008f, 0f, 0.82f, 0.82f, 0.015f, 0x0A0514L, segments = 20)
-        contactShadow = csB.build()
+            val mB = GLMeshBuilder()
+            mB.addSphere(0f, 0f, 0f, 0.055f, 0.055f, 0.055f, 0xFDBA74L, stacks = 5, slices = 8, emissive = 1.0f)
+            moteSphere = mB.build()
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -142,10 +155,25 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         Matrix.perspectiveM(proj, 0, if (inspectorMode) 42f else 44f, aspect, 0.5f, 90f)
     }
 
-    private fun getRig(heroId: String): HeroGLRig =
-        heroRigs.getOrPut(heroId) { HeroGLBuilder.build(FraggoData.heroById(heroId)) }
+    private var rigsBuiltThisFrame = 0
+
+    private fun getRigOrNull(heroId: String): HeroGLRig? {
+        heroRigs[heroId]?.let { return it }
+        if (rigsBuiltThisFrame >= 1) return null
+        rigsBuiltThisFrame++
+        val built = HeroGLBuilder.build(FraggoData.heroById(heroId))
+        heroRigs[heroId] = built
+        return built
+    }
 
     override fun onDrawFrame(gl: GL10?) {
+        val sh = shader ?: return
+        val sky = skyDome ?: return
+        val floor = stageFloor ?: return
+
+        frameIndex++
+        rigsBuiltThisFrame = 0
+
         val nowNs = System.nanoTime()
         val dt = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
         lastFrameNs = nowNs
@@ -170,8 +198,8 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         Matrix.setLookAtM(view, 0, camX, camY, camZ, 0f, lookY, 0f, 0f, 1f, 0f)
         matMul(vp, proj, view)
 
-        shader.use()
-        shader.setScene(
+        sh.use()
+        sh.setScene(
             fogR = 0.84f, fogG = 0.56f, fogB = 0.62f,
             fogDensity = 0.018f,
             lightX = 0.45f, lightY = 0.44f, lightZ = 0.72f,
@@ -185,57 +213,75 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, camX, 0f, camZ)
         matMul(mvp, vp, model)
-        shader.setMaterial(surfaceMode = 3f)
-        shader.setTransform(mvp, model)
-        skyDome.draw(shader)
+        sh.setMaterial(surfaceMode = 3f)
+        sh.setTransform(mvp, model)
+        sky.draw(sh)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glDepthMask(true)
 
         // Wet-slate reflective rooftop floor
         Matrix.setIdentityM(model, 0)
         matMul(mvp, vp, model)
-        shader.setMaterial(surfaceMode = 1f, gloss = 0.76f, rimR = 1.0f, rimG = 0.62f, rimB = 0.54f, rimStrength = 0.44f)
-        shader.setTransform(mvp, model)
-        stageFloor.draw(shader)
+        sh.setMaterial(surfaceMode = 1f, gloss = 0.76f, rimR = 1.0f, rimG = 0.62f, rimB = 0.54f, rimStrength = 0.44f)
+        sh.setTransform(mvp, model)
+        floor.draw(sh)
 
-        // Distant Vice City skyline & coastal palms
-        Matrix.setIdentityM(model, 0)
-        matMul(mvp, vp, model)
-        shader.setTransform(mvp, model)
-        shader.setMaterial(surfaceMode = 2f, gloss = 0.35f)
-        backdropCity.draw(shader)
-        shader.setMaterial(surfaceMode = 0f, gloss = 0.25f)
-        backdropPalms.draw(shader)
+        // Frame 1 exits right after sky + floor so BLASTBufferQueue / SurfaceSyncGroup clears immediately
+        if (frameIndex == 1) return
 
-        // Main Lead Pedestal
-        Matrix.setIdentityM(model, 0)
-        matMul(mvp, vp, model)
-        shader.setMaterial(surfaceMode = 2f, gloss = 0.60f)
-        shader.setTransform(mvp, model)
-        pedestalMain.draw(shader)
+        // Progressively build secondary stage props on frames 2 & 3
+        ensureSceneMeshes()
 
-        // Ground contact shadow under lead hero
-        Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, 0f, 0.22f, 0f)
-        matMul(mvp, vp, model)
-        shader.setMaterial(alpha = 0.46f, surfaceMode = 4f)
-        shader.setTransform(mvp, model)
-        contactShadow.draw(shader)
+        val city = backdropCity
+        val palms = backdropPalms
+        if (city != null && palms != null) {
+            Matrix.setIdentityM(model, 0)
+            matMul(mvp, vp, model)
+            sh.setTransform(mvp, model)
+            sh.setMaterial(surfaceMode = 2f, gloss = 0.35f)
+            city.draw(sh)
+            sh.setMaterial(surfaceMode = 0f, gloss = 0.25f)
+            palms.draw(sh)
+        }
 
-        // Floating accent holographic ring
-        Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, 0f, 0.30f + sin(t * 2f) * 0.08f, 0f)
-        Matrix.rotateM(model, 0, t * 28f, 0f, 1f, 0f)
-        Matrix.rotateM(model, 0, sin(t) * 6f, 1f, 0f, 0f)
-        matMul(mvp, vp, model)
-        shader.setMaterial(tintR = accentR, tintG = accentG, tintB = accentB, tintStrength = 0.90f, alpha = 0.85f, surfaceMode = 4f)
-        shader.setTransform(mvp, model)
-        haloRing.draw(shader)
+        val pm = pedestalMain
+        if (pm != null) {
+            Matrix.setIdentityM(model, 0)
+            matMul(mvp, vp, model)
+            sh.setMaterial(surfaceMode = 2f, gloss = 0.60f)
+            sh.setTransform(mvp, model)
+            pm.draw(sh)
+        }
+
+        val cs = contactShadow
+        if (cs != null) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, 0f, 0.22f, 0f)
+            matMul(mvp, vp, model)
+            sh.setMaterial(alpha = 0.46f, surfaceMode = 4f)
+            sh.setTransform(mvp, model)
+            cs.draw(sh)
+        }
+
+        val halo = haloRing
+        if (halo != null) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, 0f, 0.30f + sin(t * 2f) * 0.08f, 0f)
+            Matrix.rotateM(model, 0, t * 28f, 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, sin(t) * 6f, 1f, 0f, 0f)
+            matMul(mvp, vp, model)
+            sh.setMaterial(tintR = accentR, tintG = accentG, tintB = accentB, tintStrength = 0.90f, alpha = 0.85f, surfaceMode = 4f)
+            sh.setTransform(mvp, model)
+            halo.draw(sh)
+        }
+
+        // Wait until scene meshes exist before building hero rigs (max 1 rig per frame)
+        if (frameIndex < 3) return
 
         // Lead Hero — athletic sculpted 3D model, drag-to-spin 360° with inertia
         val leadYaw = userYawOffsetDeg + sin(t * 0.65f) * 12f
-        getRig(hero.id).draw(
-            shader = shader,
+        getRigOrNull(hero.id)?.draw(
+            shader = sh,
             vpMatrix = vp,
             worldX = 0f,
             worldY = 0.22f,
@@ -254,7 +300,8 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         )
 
         // Flanking Squad Mates
-        if (showSquad && !inspectorMode) {
+        val ps = pedestalSide
+        if (showSquad && !inspectorMode && ps != null) {
             val sideIds = battleDeck.filter { it != selectedHeroId }.take(3)
             val positions = arrayOf(
                 Triple(-2.35f, -1.05f, 22f),
@@ -266,13 +313,13 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
                 Matrix.setIdentityM(model, 0)
                 Matrix.translateM(model, 0, sx, 0f, sz)
                 matMul(mvp, vp, model)
-                shader.setMaterial(surfaceMode = 2f, gloss = 0.50f)
-                shader.setTransform(mvp, model)
-                pedestalSide.draw(shader)
+                sh.setMaterial(surfaceMode = 2f, gloss = 0.50f)
+                sh.setTransform(mvp, model)
+                ps.draw(sh)
 
                 val sSkin = FraggoData.getEquippedSkin(profile, sid)
-                getRig(sid).draw(
-                    shader = shader,
+                getRigOrNull(sid)?.draw(
+                    shader = sh,
                     vpMatrix = vp,
                     worldX = sx,
                     worldY = 0.16f,
@@ -293,17 +340,20 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         }
 
         // Golden-hour drifting light motes
-        shader.setMaterial(alpha = 0.72f, surfaceMode = 4f)
-        for (i in 0 until 12) {
-            val phase = (t * 0.25f + i * 0.37f) % 1f
-            val mx = sin(i * 2.1f + t * 0.3f) * (2.6f + (i % 3) * 1.2f)
-            val my = phase * 5.2f
-            val mz = -2.2f + (i % 4) * 0.9f
-            Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, mx, my, mz)
-            matMul(mvp, vp, model)
-            shader.setTransform(mvp, model)
-            moteSphere.draw(shader)
+        val mote = moteSphere
+        if (mote != null) {
+            sh.setMaterial(alpha = 0.72f, surfaceMode = 4f)
+            for (i in 0 until 12) {
+                val phase = (t * 0.25f + i * 0.37f) % 1f
+                val mx = sin(i * 2.1f + t * 0.3f) * (2.6f + (i % 3) * 1.2f)
+                val my = phase * 5.2f
+                val mz = -2.2f + (i % 4) * 0.9f
+                Matrix.setIdentityM(model, 0)
+                Matrix.translateM(model, 0, mx, my, mz)
+                matMul(mvp, vp, model)
+                sh.setTransform(mvp, model)
+                mote.draw(sh)
+            }
         }
     }
 }
@@ -315,12 +365,29 @@ class InteractiveLobbyGLSurfaceView(
 ) : GLSurfaceView(context) {
     private var lastX = 0f
     private var moved = false
+    private var isPausedState = false
 
     init {
+        holder.setFormat(PixelFormat.OPAQUE)
         setEGLContextClientVersion(2)
-        setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        setEGLConfigChooser(8, 8, 8, 0, 16, 0)
+        preserveEGLContextOnPause = true
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
+    }
+
+    fun safeResume() {
+        if (isPausedState) {
+            isPausedState = false
+            onResume()
+        }
+    }
+
+    fun safePause() {
+        if (!isPausedState) {
+            isPausedState = true
+            onPause()
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -363,6 +430,13 @@ fun LobbyGLStageView(
     onTapHero: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    // Let the first Compose frame commit & sync cleanly before attaching SurfaceView
+    var mountGL by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        mountGL = true
+    }
+
     val renderer = remember { LobbyGLRenderer() }
     renderer.selectedHeroId = selectedHeroId
     renderer.battleDeck = battleDeck
@@ -376,31 +450,36 @@ fun LobbyGLStageView(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> surfaceHolder[0]?.onResume()
-                Lifecycle.Event.ON_PAUSE -> surfaceHolder[0]?.onPause()
+                Lifecycle.Event.ON_RESUME -> surfaceHolder[0]?.safeResume()
+                Lifecycle.Event.ON_PAUSE -> surfaceHolder[0]?.safePause()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            surfaceHolder[0]?.onPause()
+            surfaceHolder[0]?.safePause()
         }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            InteractiveLobbyGLSurfaceView(ctx, renderer, onTapHero).also {
-                surfaceHolder[0] = it
-            }
-        },
-        update = { view ->
-            view.renderer.selectedHeroId = selectedHeroId
-            view.renderer.battleDeck = battleDeck
-            view.renderer.profile = profile
-            view.renderer.showSquad = showSquad
-            view.renderer.inspectorMode = inspectorMode
-        },
-        modifier = modifier,
-    )
+    if (mountGL) {
+        AndroidView(
+            factory = { ctx ->
+                InteractiveLobbyGLSurfaceView(ctx, renderer, onTapHero).also {
+                    surfaceHolder[0] = it
+                    if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        it.safePause()
+                    }
+                }
+            },
+            update = { view ->
+                view.renderer.selectedHeroId = selectedHeroId
+                view.renderer.battleDeck = battleDeck
+                view.renderer.profile = profile
+                view.renderer.showSquad = showSquad
+                view.renderer.inspectorMode = inspectorMode
+            },
+            modifier = modifier,
+        )
+    }
 }

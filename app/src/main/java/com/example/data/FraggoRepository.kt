@@ -17,6 +17,13 @@ private data class FraggoBackupSnapshot(
     val lobby: LobbyState? = null,
 )
 
+data class InitialSaveSnapshot(
+    val profile: PlayerProfile,
+    val lobby: LobbyState,
+    val lastSavedAtMs: Long,
+    val matchHistory: List<MatchHistoryRecord>,
+)
+
 /**
  * 3-tier durable local storage repository:
  *  1. Primary: On-device SQLite database (fraggo_progress.db, WAL + SHA-256 checksum)
@@ -25,10 +32,12 @@ private data class FraggoBackupSnapshot(
  */
 class FraggoRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val db = FraggoLocalDatabase(appContext)
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val backupFile = File(appContext.filesDir, BACKUP_FILE_NAME)
-    private val backupTmpFile = File(appContext.filesDir, "$BACKUP_FILE_NAME.tmp")
+    private val db by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { FraggoLocalDatabase(appContext) }
+    private val prefs by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    private val backupFile by lazy { File(appContext.filesDir, BACKUP_FILE_NAME) }
+    private val backupTmpFile by lazy { File(appContext.filesDir, "$BACKUP_FILE_NAME.tmp") }
     private val lock = Any()
     private val writeExecutor = Executors.newSingleThreadExecutor()
     private val json = Json {
@@ -42,10 +51,19 @@ class FraggoRepository(context: Context) {
     @Volatile var lastSavedAtMs: Long = 0L
         private set
 
-    init {
+    fun loadInitialSnapshot(): InitialSaveSnapshot = synchronized(lock) {
         lastSavedAtMs = maxOf(
             db.getLatestSaveTimestamp(),
             prefs.getLong(KEY_LAST_SAVED_MS, 0L),
+        )
+        val profile = loadProfile()
+        val lobby = loadLobby()
+        val history = loadMatchHistory(15)
+        InitialSaveSnapshot(
+            profile = profile,
+            lobby = lobby,
+            lastSavedAtMs = lastSavedAtMs,
+            matchHistory = history,
         )
     }
 

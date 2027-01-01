@@ -1,11 +1,17 @@
 package com.example.gl
 
+import android.graphics.PixelFormat
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -254,6 +260,9 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
     private val mvp = FloatArray(16)
     private var aspect = 1.78f
     private var startNs = System.nanoTime()
+    private var frameIndex = 0
+    private var rigsBuiltThisFrame = 0
+    private var propsStage = 0
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -265,6 +274,8 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
 
         shader = FragGLShader()
         heroRigs.clear()
+        frameIndex = 0
+        propsStage = 0
 
         val hw = FraggoData.ARENA_HALF_W
         val hl = FraggoData.ARENA_HALF_L
@@ -318,8 +329,14 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         flB.addTorusRing(0f, 0.035f, 32f, 7.6f, 0.14f, 0x38BDF8L, majorSegs = 32, minorSegs = 6, emissive = 0.86f)
         flB.addTorusRing(0f, 0.035f, -32f, 7.6f, 0.14f, 0xFB7185L, majorSegs = 32, minorSegs = 6, emissive = 0.86f)
         arenaFloor = flB.build()
+    }
 
-        // 3. Detailed Coastal Modern Architecture, Cover Walls & Floodlight Gantries
+    private fun ensureArenaMeshes(): Boolean {
+        val hw = FraggoData.ARENA_HALF_W
+        val hl = FraggoData.ARENA_HALF_L
+        if (propsStage == 0) {
+            propsStage = 1
+            // 3. Detailed Coastal Modern Architecture, Cover Walls & Floodlight Gantries
         val prB = GLMeshBuilder()
         for (obs in FraggoData.ARENA_OBSTACLES) {
             val cx = (obs.minX + obs.maxX) * 0.5f
@@ -396,7 +413,10 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             }
         }
         arenaProps = prB.build()
-
+            return false
+        }
+        if (propsStage == 1) {
+            propsStage = 2
         // 4. Distant Vice City Skyline Silhouettes + Lit Emissive Windows
         val cityB = GLMeshBuilder()
         val rng = java.util.Random(42L)
@@ -535,6 +555,8 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         val skB = GLMeshBuilder()
         skB.addTorusRing(0f, 0f, 0f, 34f, 0.42f, 0xFB7185L, majorSegs = 48, minorSegs = 6, emissive = 0.92f)
         skyHaloMesh = skB.build()
+        }
+        return true
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -542,16 +564,25 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         aspect = width.toFloat() / height.coerceAtLeast(1)
     }
 
-    private fun getRig(heroId: String): HeroGLRig =
-        heroRigs.getOrPut(heroId) { HeroGLBuilder.build(FraggoData.heroById(heroId)) }
+    private fun getRigOrNull(heroId: String): HeroGLRig? {
+        heroRigs[heroId]?.let { return it }
+        if (rigsBuiltThisFrame >= 1) return null
+        rigsBuiltThisFrame++
+        val built = HeroGLBuilder.build(FraggoData.heroById(heroId))
+        heroRigs[heroId] = built
+        return built
+    }
 
     override fun onDrawFrame(gl: GL10?) {
-        val f = frame ?: return
         val t = (System.nanoTime() - startNs) / 1_000_000_000f
+        frameIndex++
+        rigsBuiltThisFrame = 0
 
         // Vibrant sunny coastal Miami horizon clear color
         GLES20.glClearColor(0.18f, 0.36f, 0.64f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        val f = frame ?: return
 
         val isFirst = f.cameraMode == CameraMode.FIRST
         val fov = when {
@@ -616,6 +647,10 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         shader.setMaterial(surfaceMode = 1f, gloss = 0.68f, rimR = 1.0f, rimG = 0.46f, rimB = 0.62f, rimStrength = 0.35f)
         shader.setTransform(mvp, model)
         arenaFloor.draw(shader)
+
+        // Frame 1 finishes right after sky + arena floor so SurfaceSyncGroup clears fast
+        if (frameIndex == 1) return
+        if (!ensureArenaMeshes()) return
 
         // 2. Modern Coastal Architecture, Barriers & Floodlight Gantries (surfaceMode = 2f)
         shader.setMaterial(surfaceMode = 2f, gloss = 0.38f, rimR = 1.0f, rimG = 0.50f, rimB = 0.60f, rimStrength = 0.42f)
@@ -685,7 +720,7 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             if (u.team == Team.BLUE) unitRingBlue.draw(shader) else unitRingRed.draw(shader)
 
             val meshYawDeg = 180f - (u.yawRad * 180f / PI.toFloat())
-            getRig(u.heroId).draw(
+            getRigOrNull(u.heroId)?.draw(
                 shader = shader,
                 vpMatrix = vp,
                 worldX = u.x,
@@ -831,39 +866,67 @@ fun ArenaGLView(
     frame: ArenaGLFrame,
     modifier: Modifier = Modifier,
 ) {
+    var mountGL by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        mountGL = true
+    }
+
     val renderer = remember { ArenaGLRenderer() }
     renderer.frame = frame
     val surfaceHolder = remember { arrayOfNulls<GLSurfaceView>(1) }
+    val pausedFlag = remember { booleanArrayOf(false) }
+
+    fun safeResume() {
+        if (pausedFlag[0]) {
+            pausedFlag[0] = false
+            surfaceHolder[0]?.onResume()
+        }
+    }
+
+    fun safePause() {
+        if (!pausedFlag[0]) {
+            pausedFlag[0] = true
+            surfaceHolder[0]?.onPause()
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> surfaceHolder[0]?.onResume()
-                Lifecycle.Event.ON_PAUSE -> surfaceHolder[0]?.onPause()
+                Lifecycle.Event.ON_RESUME -> safeResume()
+                Lifecycle.Event.ON_PAUSE -> safePause()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            surfaceHolder[0]?.onPause()
+            safePause()
         }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            GLSurfaceView(ctx).apply {
-                setEGLContextClientVersion(2)
-                setEGLConfigChooser(8, 8, 8, 8, 16, 0)
-                setRenderer(renderer)
-                renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-                surfaceHolder[0] = this
-            }
-        },
-        update = {
-            renderer.frame = frame
-        },
-        modifier = modifier,
-    )
+    if (mountGL) {
+        AndroidView(
+            factory = { ctx ->
+                GLSurfaceView(ctx).apply {
+                    holder.setFormat(PixelFormat.OPAQUE)
+                    setEGLContextClientVersion(2)
+                    setEGLConfigChooser(8, 8, 8, 0, 16, 0)
+                    preserveEGLContextOnPause = true
+                    setRenderer(renderer)
+                    renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                    surfaceHolder[0] = this
+                    if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        safePause()
+                    }
+                }
+            },
+            update = {
+                renderer.frame = frame
+            },
+            modifier = modifier,
+        )
+    }
 }

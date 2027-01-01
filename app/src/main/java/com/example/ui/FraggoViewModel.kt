@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.FraggoAudio
 import com.example.data.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -70,22 +72,29 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = FraggoRepository(app)
     val audio = FraggoAudio()
 
-    private val _state = MutableStateFlow(
-        FraggoUiState(
-            profile = repo.loadProfile(),
-            lobby = repo.loadLobby(),
-            lastSavedAtMs = repo.lastSavedAtMs,
-            matchHistory = repo.loadMatchHistory(15),
-        )
-    )
+    private val _state = MutableStateFlow(FraggoUiState())
     val state: StateFlow<FraggoUiState> = _state.asStateFlow()
 
+    @Volatile private var storageLoaded = false
     private var toastJob: Job? = null
     private var countdownJob: Job? = null
     private var lotteryJob: Job? = null
 
     init {
-        audio.muted = _state.value.lobby.muted
+        // Load persisted SQLite/backup snapshot off the main thread so Frame 1 renders immediately
+        viewModelScope.launch {
+            val snap = withContext(Dispatchers.IO) { repo.loadInitialSnapshot() }
+            audio.muted = snap.lobby.muted
+            storageLoaded = true
+            _state.update { cur ->
+                cur.copy(
+                    profile = snap.profile,
+                    lobby = snap.lobby,
+                    lastSavedAtMs = snap.lastSavedAtMs,
+                    matchHistory = snap.matchHistory,
+                )
+            }
+        }
         // Tick clock every second for chest countdown timers
         viewModelScope.launch {
             while (true) {
@@ -93,13 +102,18 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(nowMs = System.currentTimeMillis()) }
             }
         }
-        // Fast boot intro animation
+        // Fast boot intro animation (waits cleanly for background storage load if needed)
         viewModelScope.launch {
             var p = 0
             while (p < 100) {
                 delay(70L)
                 p = (p + 14).coerceAtMost(100)
                 _state.update { it.copy(bootProgress = p) }
+            }
+            var waitCount = 0
+            while (!storageLoaded && waitCount < 40) {
+                delay(25L)
+                waitCount++
             }
             delay(180L)
             _state.update { it.copy(showBoot = false) }
@@ -109,6 +123,7 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
     fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     fun dismissBoot() {
+        if (!storageLoaded) return
         _state.update { it.copy(showBoot = false, bootProgress = 100) }
     }
 
@@ -130,41 +145,47 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
             gems = profile.gems.coerceAtLeast(0),
             trophies = profile.trophies.coerceAtLeast(0),
         )
-        val ts = repo.saveProfile(safe)
+        val ts = if (storageLoaded) repo.saveProfile(safe) else _state.value.lastSavedAtMs
         _state.update { it.copy(profile = safe, lastSavedAtMs = ts) }
     }
 
     private fun saveLobby(lobby: LobbyState) = synchronized(stateLock) {
-        val ts = repo.saveLobby(lobby)
+        val ts = if (storageLoaded) repo.saveLobby(lobby) else _state.value.lastSavedAtMs
         audio.muted = lobby.muted
         _state.update { it.copy(lobby = lobby, lastSavedAtMs = ts) }
     }
 
     fun saveGameNow() {
         val s = _state.value
-        val ts = repo.saveSnapshotNow(s.profile, s.lobby)
-        _state.update { it.copy(lastSavedAtMs = ts) }
-        audio.playUiClick()
-        showToast("Progress saved to device!")
+        if (!storageLoaded) return
+        viewModelScope.launch {
+            val ts = withContext(Dispatchers.IO) { repo.saveSnapshotNow(s.profile, s.lobby) }
+            _state.update { it.copy(lastSavedAtMs = ts) }
+            audio.playUiClick()
+            showToast("Progress saved to device!")
+        }
     }
 
     fun resetAllProgress() {
-        val ts = repo.resetAllProgress()
-        val freshProfile = repo.loadProfile()
-        val freshLobby = repo.loadLobby()
-        audio.muted = freshLobby.muted
-        _state.update {
-            it.copy(
-                profile = freshProfile,
-                lobby = freshLobby,
-                lastSavedAtMs = ts,
-                matchHistory = emptyList(),
-                duelRoom = null,
-                showSettings = false,
-            )
+        viewModelScope.launch {
+            val (ts, freshProfile, freshLobby) = withContext(Dispatchers.IO) {
+                val t = repo.resetAllProgress()
+                Triple(t, repo.loadProfile(), repo.loadLobby())
+            }
+            audio.muted = freshLobby.muted
+            _state.update {
+                it.copy(
+                    profile = freshProfile,
+                    lobby = freshLobby,
+                    lastSavedAtMs = ts,
+                    matchHistory = emptyList(),
+                    duelRoom = null,
+                    showSettings = false,
+                )
+            }
+            audio.playSwitch()
+            showToast("Local save data reset.")
         }
-        audio.playSwitch()
-        showToast("Local save data reset.")
     }
 
     fun setNavTab(tab: LobbyNavTab) {
