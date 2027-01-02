@@ -20,6 +20,7 @@ import {
   LockedBoxSilhouette,
   OutlinedFragText,
 } from './FragPrimitives';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   ChevronLeft,
   ChevronRight,
@@ -169,6 +170,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         {/* Right: Currencies & Settings */}
         <div className="flex items-center gap-1.5">
+          <PWAInstallButton compact />
           <CurrencyBadge kind="coins" value={profile.coins} onAdd={() => onChangeTab('SHOP')} />
           <CurrencyBadge kind="gems" value={profile.gems} onAdd={() => onChangeTab('SHOP')} />
           <button

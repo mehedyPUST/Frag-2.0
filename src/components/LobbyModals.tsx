@@ -23,6 +23,7 @@ import {
 } from '../data/fraggoModels';
 import { LobbyStage3D } from '../three/LobbyStage3D';
 import { AbilityIcon, BoxGraphic, FragButton, OutlinedFragText } from './FragPrimitives';
+import { PWAInstallButton } from './PWAInstallButton';
 import { RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 
 export const ModalShell: React.FC<{
@@ -369,6 +370,7 @@ export const SettingsModal: React.FC<{
   return (
     <ModalShell title="Settings & Codes" subtitle="Controls, Audio, Gift Codes & History" accent="#38BDF8" onClose={onClose} wide>
       <div className="space-y-4">
+        <PWAInstallButton />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
             type="button"

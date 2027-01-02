@@ -1,0 +1,19 @@
+{
+	"appId": "com.fraggo.arena",
+	"appName": "FRAGGO",
+	"webDir": "dist",
+	"bundledWebRuntime": false,
+	"backgroundColor": "#061028",
+	"android": {
+		"backgroundColor": "#061028",
+		"allowMixedContent": false,
+		"captureInput": true,
+		"webContentsDebuggingEnabled": false
+	},
+	"plugins": {
+		"SplashScreen": {
+			"launchShowDuration": 0,
+			"backgroundColor": "#061028"
+		}
+	}
+}

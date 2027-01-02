@@ -56,6 +56,7 @@ import { BoxOpeningModal } from './components/BoxOpeningModal';
 import { FirstLoadSplashOverlay, PreMatchLoadingOverlay } from './components/LoadingScreens';
 import { MatchScreen } from './components/MatchScreen';
 import { BoxGraphic, FragButton, OutlinedFragText } from './components/FragPrimitives';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 type AppScreen = 'LOBBY' | 'MATCH';
 
@@ -725,6 +726,8 @@ export default function App() {
           <OutlinedFragText className="text-base text-[#FFD426]">{toast}</OutlinedFragText>
         </div>
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }
