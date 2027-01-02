@@ -23,6 +23,7 @@ export interface HeroRigState {
   headLookPitch?: number;
   inspect?: number; // 0..1 weapon inspect showcase animation
   selectPop?: number; // 0..1 hero selection entrance flourish
+  lobbyIdle?: boolean; // relaxed showcase low-ready stance for lobby pedestals
 }
 
 export interface HeroRig {
@@ -347,9 +348,13 @@ export function buildHeroRig(hero: HeroSpec, skinTint: number | null = null, wit
   const head = new THREE.Group();
   head.position.set(0, 0.36, 0);
   const upperArmL = new THREE.Group();
+  upperArmL.rotation.order = 'YXZ';
   const forearmL = new THREE.Group();
+  forearmL.rotation.order = 'YXZ';
   const upperArmR = new THREE.Group();
+  upperArmR.rotation.order = 'YXZ';
   const forearmR = new THREE.Group();
+  forearmR.rotation.order = 'YXZ';
   const weaponPivot = new THREE.Group();
   const thighL = new THREE.Group();
   const shinL = new THREE.Group();
@@ -772,9 +777,10 @@ export function buildHeroRig(hero: HeroSpec, skinTint: number | null = null, wit
   buildArm(-1, upperArmL, forearmL);
   buildArm(1, upperArmR, forearmR);
 
-  // Mount weapon to right forearm hand
-  weaponPivot.position.set(0, -0.26, -0.06);
-  weaponPivot.rotation.set(Math.PI * 0.44, 0, 0);
+  // Mount weapon to right forearm hand (offset group so pistol grip sits inside palm)
+  weaponGroup.position.set(0, 0.08, -0.04);
+  weaponPivot.position.set(0, -0.255, -0.02);
+  weaponPivot.rotation.set(-Math.PI * 0.37, 0, 0);
   weaponPivot.add(weaponGroup);
   forearmR.add(weaponPivot);
 
@@ -920,13 +926,15 @@ export function updateHeroRig(rig: HeroRig, st: HeroRigState): void {
     const d = THREE.MathUtils.smoothstep(deathProgress, 0, 1);
     rig.hips.position.y = THREE.MathUtils.lerp(0.96, 0.22, d);
     rig.root.rotation.x = THREE.MathUtils.lerp(0, Math.PI * 0.48, d);
-    rig.spine.rotation.x = d * 0.25;
-    rig.upperArmL.rotation.set(-0.5 * d, 0, -0.7 * d);
-    rig.upperArmR.rotation.set(-0.4 * d, 0, 0.85 * d);
-    rig.thighL.rotation.x = 0.35 * d;
-    rig.shinL.rotation.x = 0.7 * d;
-    rig.thighR.rotation.x = 0.15 * d;
-    rig.shinR.rotation.x = 0.35 * d;
+    rig.spine.rotation.x = -d * 0.2;
+    rig.upperArmL.rotation.set(0.5 * d, 0, -0.65 * d);
+    rig.forearmL.rotation.set(0.35 * d, 0, 0);
+    rig.upperArmR.rotation.set(0.4 * d, 0, 0.78 * d);
+    rig.forearmR.rotation.set(0.3 * d, 0, 0);
+    rig.thighL.rotation.x = -0.35 * d;
+    rig.shinL.rotation.x = -0.65 * d;
+    rig.thighR.rotation.x = -0.15 * d;
+    rig.shinR.rotation.x = -0.35 * d;
     return;
   }
   rig.root.rotation.x = 0;
@@ -937,94 +945,118 @@ export function updateHeroRig(rig: HeroRig, st: HeroRigState): void {
   const strideCos = Math.cos(walkPhase);
   const inspect = THREE.MathUtils.clamp(st.inspect ?? 0, 0, 1);
   const selectPop = THREE.MathUtils.clamp(st.selectPop ?? 0, 0, 1);
+  const lobbyIdle = Boolean(st.lobbyIdle);
 
   // Hip height with bob + crouch + land squash + hero select flourish
   const hipBob = moveAmt * Math.abs(stride) * (sprinting ? 0.075 : 0.045);
-  const targetHipY = 0.96 - crouch * 0.28 - landSquash * 0.14 - selectPop * 0.075 + (airborne ? 0.06 : hipBob) + breathe * 0.012;
+  const targetHipY = 0.96 - crouch * 0.28 - landSquash * 0.14 - selectPop * 0.075 + (airborne ? 0.06 : hipBob) + breathe * 0.01;
   rig.hips.position.y = THREE.MathUtils.damp(rig.hips.position.y, targetHipY, 16, dt);
-  rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, moveAmt * stride * 0.14 + inspect * -0.18 + selectPop * 0.14, 14, dt);
+  rig.hips.rotation.y = THREE.MathUtils.damp(rig.hips.rotation.y, moveAmt * stride * 0.14 + inspect * -0.14 + selectPop * 0.12, 14, dt);
 
-  // Spine & chest counter-rotation + sprint/crouch lean
-  const spineLean = crouch * 0.34 + (sprinting ? 0.26 : moveAmt * 0.08) + recoil * -0.09 + landSquash * 0.18 + selectPop * 0.12 - inspect * 0.05;
+  // Spine & chest counter-rotation (character faces -Z, so negative rx leans forward)
+  const spineLean = -(crouch * 0.28 + (sprinting ? 0.22 : moveAmt * 0.07) + landSquash * 0.14 + selectPop * 0.1) + recoil * 0.08 + inspect * 0.04;
   rig.spine.rotation.x = THREE.MathUtils.damp(rig.spine.rotation.x, spineLean, 14, dt);
-  rig.spine.rotation.y = THREE.MathUtils.damp(rig.spine.rotation.y, -moveAmt * stride * 0.12 + inspect * 0.22 - selectPop * 0.18, 14, dt);
-  rig.chest.rotation.x = breathe * 0.022;
-  rig.chest.scale.set(1 + breathe * 0.012, 1, 1 + breathe * 0.016);
+  rig.spine.rotation.y = THREE.MathUtils.damp(rig.spine.rotation.y, -moveAmt * stride * 0.12 + inspect * 0.18 - selectPop * 0.14, 14, dt);
+  rig.chest.rotation.x = -breathe * 0.018;
+  rig.chest.scale.set(1 + breathe * 0.01, 1, 1 + breathe * 0.014);
 
-  // Head stabilization & look (glances down at weapon during inspect)
-  const targetHeadYaw = st.headLookYaw ?? (inspect > 0.05 ? inspect * 0.28 : aiming ? 0.04 : Math.sin(time * 0.72) * 0.09);
-  const targetHeadPitch = (st.headLookPitch ?? 0) - crouch * 0.24 - (sprinting ? 0.16 : 0) + (aiming ? 0.06 : 0) + inspect * 0.24;
+  // Head stabilization & look (facing -Z: negative rx glances downward)
+  const targetHeadYaw = st.headLookYaw ?? (inspect > 0.05 ? inspect * 0.22 : aiming ? 0.04 : Math.sin(time * 0.72) * 0.08);
+  const targetHeadPitch = (st.headLookPitch ?? 0) + crouch * 0.2 + (sprinting ? 0.14 : 0) - (aiming ? 0.04 : 0) - inspect * 0.22;
   rig.head.rotation.y = THREE.MathUtils.damp(rig.head.rotation.y, targetHeadYaw, 10, dt);
   rig.head.rotation.x = THREE.MathUtils.damp(rig.head.rotation.x, targetHeadPitch, 12, dt);
 
-  // Legs (stride, crouch tuck, airborne pose)
+  // Legs (facing -Z: thigh forward = +rx, knee bend backward = -rx)
   const legSwingAmp = airborne ? 0.42 : moveAmt * (sprinting ? 0.88 : crouch > 0.5 ? 0.42 : 0.62);
   if (airborne) {
-    rig.thighL.rotation.x = THREE.MathUtils.damp(rig.thighL.rotation.x, -0.45, 10, dt);
-    rig.shinL.rotation.x = THREE.MathUtils.damp(rig.shinL.rotation.x, 0.82, 10, dt);
-    rig.thighR.rotation.x = THREE.MathUtils.damp(rig.thighR.rotation.x, 0.25, 10, dt);
-    rig.shinR.rotation.x = THREE.MathUtils.damp(rig.shinR.rotation.x, 0.48, 10, dt);
+    rig.thighL.rotation.x = THREE.MathUtils.damp(rig.thighL.rotation.x, 0.45, 10, dt);
+    rig.shinL.rotation.x = THREE.MathUtils.damp(rig.shinL.rotation.x, -0.82, 10, dt);
+    rig.thighR.rotation.x = THREE.MathUtils.damp(rig.thighR.rotation.x, -0.25, 10, dt);
+    rig.shinR.rotation.x = THREE.MathUtils.damp(rig.shinR.rotation.x, -0.48, 10, dt);
   } else {
-    const lHip = stride * legSwingAmp - crouch * 0.68;
-    const rHip = -stride * legSwingAmp - crouch * 0.68;
+    const lHip = stride * legSwingAmp + crouch * 0.68;
+    const rHip = -stride * legSwingAmp + crouch * 0.68;
     rig.thighL.rotation.x = THREE.MathUtils.damp(rig.thighL.rotation.x, lHip, 18, dt);
     rig.thighR.rotation.x = THREE.MathUtils.damp(rig.thighR.rotation.x, rHip, 18, dt);
-    const lKnee = Math.max(0, -strideCos) * legSwingAmp * 1.15 + crouch * 1.24;
-    const rKnee = Math.max(0, strideCos) * legSwingAmp * 1.15 + crouch * 1.24;
+    const lKnee = -(Math.max(0, -strideCos) * legSwingAmp * 1.15 + crouch * 1.24);
+    const rKnee = -(Math.max(0, strideCos) * legSwingAmp * 1.15 + crouch * 1.24);
     rig.shinL.rotation.x = THREE.MathUtils.damp(rig.shinL.rotation.x, lKnee, 18, dt);
     rig.shinR.rotation.x = THREE.MathUtils.damp(rig.shinR.rotation.x, rKnee, 18, dt);
     rig.footL.rotation.x = -lKnee * 0.35;
     rig.footR.rotation.x = -rKnee * 0.35;
   }
 
-  // Arms: tactical rifle-ready / ADS / sprint / reload / weapon switch
-  const switchLift = Math.sin(weaponSwitch * Math.PI) * 0.45;
+  // Arms (YXZ order, facing -Z: +rx swings forward, elbow bend is +rx; +rz = right outward, -rz = left outward)
+  const switchLift = Math.sin(weaponSwitch * Math.PI) * 0.38;
   const reloadDip = reloading > 0 && reloading < 1 ? Math.sin(reloading * Math.PI) : 0;
 
+  let wPitch = -Math.PI * 0.48;
+  let wYaw = 0;
+  let wRoll = 0;
+
   if (sprinting && !aiming && recoil < 0.05) {
-    // Low tactical sprint carry + arm pump
-    rig.upperArmR.rotation.set(-0.62 + stride * 0.35, -0.18, 0.2);
-    rig.forearmR.rotation.set(-1.12, -0.35, 0);
-    rig.upperArmL.rotation.set(-0.4 - stride * 0.45, 0.15, -0.25);
-    rig.forearmL.rotation.set(-0.95, 0.2, 0);
+    // Low tactical sprint carry + clean forward arm pump
+    rig.upperArmR.rotation.x = THREE.MathUtils.damp(rig.upperArmR.rotation.x, 0.42 - stride * 0.25, 16, dt);
+    rig.upperArmR.rotation.y = THREE.MathUtils.damp(rig.upperArmR.rotation.y, 0.18, 16, dt);
+    rig.upperArmR.rotation.z = THREE.MathUtils.damp(rig.upperArmR.rotation.z, 0.1, 16, dt);
+    rig.forearmR.rotation.set(1.05, 0, 0);
+
+    rig.upperArmL.rotation.x = THREE.MathUtils.damp(rig.upperArmL.rotation.x, 0.42 + stride * 0.35, 16, dt);
+    rig.upperArmL.rotation.y = THREE.MathUtils.damp(rig.upperArmL.rotation.y, -0.18, 16, dt);
+    rig.upperArmL.rotation.z = THREE.MathUtils.damp(rig.upperArmL.rotation.z, -0.1, 16, dt);
+    rig.forearmL.rotation.set(1.02, 0, 0);
+    wPitch = -Math.PI * 0.44;
   } else if (inspect > 0.02) {
-    // Cinematic weapon inspect showcase pose (tilts weapon sideways toward camera)
-    const wave = Math.sin(time * 3.1) * 0.08 * inspect;
-    rig.upperArmR.rotation.x = THREE.MathUtils.damp(rig.upperArmR.rotation.x, -1.35 + wave, 14, dt);
-    rig.upperArmR.rotation.y = THREE.MathUtils.damp(rig.upperArmR.rotation.y, -0.45 * inspect, 14, dt);
-    rig.upperArmR.rotation.z = THREE.MathUtils.damp(rig.upperArmR.rotation.z, 0.22 * inspect, 14, dt);
-    rig.forearmR.rotation.set(-0.72 + wave, 0.42 * inspect, 0);
+    // Clean weapon inspect showcase across chest facing viewer (zero elbow twist)
+    const wave = Math.sin(time * 2.8) * 0.055 * inspect;
+    rig.upperArmR.rotation.x = THREE.MathUtils.damp(rig.upperArmR.rotation.x, 0.92 + wave, 14, dt);
+    rig.upperArmR.rotation.y = THREE.MathUtils.damp(rig.upperArmR.rotation.y, 0.42, 14, dt);
+    rig.upperArmR.rotation.z = THREE.MathUtils.damp(rig.upperArmR.rotation.z, 0.08, 14, dt);
+    rig.forearmR.rotation.set(0.78 + wave * 0.5, 0, 0);
 
-    rig.upperArmL.rotation.x = THREE.MathUtils.damp(rig.upperArmL.rotation.x, -1.08 + wave * 0.6, 14, dt);
-    rig.upperArmL.rotation.y = THREE.MathUtils.damp(rig.upperArmL.rotation.y, 0.68 * inspect, 14, dt);
-    rig.upperArmL.rotation.z = THREE.MathUtils.damp(rig.upperArmL.rotation.z, -0.25 * inspect, 14, dt);
-    rig.forearmL.rotation.set(-0.85, -0.35, 0);
+    rig.upperArmL.rotation.x = THREE.MathUtils.damp(rig.upperArmL.rotation.x, 0.8 + wave * 0.4, 14, dt);
+    rig.upperArmL.rotation.y = THREE.MathUtils.damp(rig.upperArmL.rotation.y, -0.62, 14, dt);
+    rig.upperArmL.rotation.z = THREE.MathUtils.damp(rig.upperArmL.rotation.z, -0.06, 14, dt);
+    rig.forearmL.rotation.set(0.68, 0, 0);
+    wPitch = -Math.PI * 0.46;
+    wYaw = 0.55 * inspect;
+    wRoll = 0.22 * inspect;
+  } else if (lobbyIdle && !aiming && recoil < 0.05 && reloadDip < 0.02) {
+    // Relaxed, confident AAA lobby stance: right holds weapon low-ready forward, left hangs naturally at side
+    const idleSway = Math.sin(time * 1.4) * 0.022;
+    rig.upperArmR.rotation.x = THREE.MathUtils.damp(rig.upperArmR.rotation.x, 0.26 + selectPop * 0.16 + idleSway, 12, dt);
+    rig.upperArmR.rotation.y = THREE.MathUtils.damp(rig.upperArmR.rotation.y, -0.08, 12, dt);
+    rig.upperArmR.rotation.z = THREE.MathUtils.damp(rig.upperArmR.rotation.z, 0.14, 12, dt);
+    rig.forearmR.rotation.set(0.88 - idleSway * 0.5, 0, 0);
+
+    rig.upperArmL.rotation.x = THREE.MathUtils.damp(rig.upperArmL.rotation.x, 0.1 - idleSway * 0.6, 12, dt);
+    rig.upperArmL.rotation.y = THREE.MathUtils.damp(rig.upperArmL.rotation.y, 0.05, 12, dt);
+    rig.upperArmL.rotation.z = THREE.MathUtils.damp(rig.upperArmL.rotation.z, -0.14, 12, dt);
+    rig.forearmL.rotation.set(0.28 + idleSway * 0.5, 0, 0);
+    wPitch = -Math.PI * 0.37;
   } else {
-    // Raised aiming/combat stance
-    const aimRaise = aiming ? -0.22 : 0;
-    const recoilKick = recoil * 0.26;
-    const popLift = selectPop * -0.26;
-    rig.upperArmR.rotation.x = THREE.MathUtils.damp(rig.upperArmR.rotation.x, -1.18 + aimRaise + recoilKick + switchLift + popLift + reloadDip * 0.35, 22, dt);
-    rig.upperArmR.rotation.y = THREE.MathUtils.damp(rig.upperArmR.rotation.y, aiming ? -0.06 : -0.14, 16, dt);
-    rig.upperArmR.rotation.z = 0.08;
-    rig.forearmR.rotation.set(-0.38 - recoil * 0.16, aiming ? 0.12 : 0.18, 0);
+    // Raised two-handed combat / aiming stance
+    const aimRaise = aiming ? 0.12 : 0;
+    const recoilKick = recoil * 0.18;
+    const popLift = selectPop * 0.16;
+    rig.upperArmR.rotation.x = THREE.MathUtils.damp(rig.upperArmR.rotation.x, 1.12 + aimRaise + recoilKick + switchLift + popLift - reloadDip * 0.32, 22, dt);
+    rig.upperArmR.rotation.y = THREE.MathUtils.damp(rig.upperArmR.rotation.y, aiming ? 0.24 : 0.28, 16, dt);
+    rig.upperArmR.rotation.z = THREE.MathUtils.damp(rig.upperArmR.rotation.z, 0.06, 16, dt);
+    rig.forearmR.rotation.set(0.36 + recoil * 0.14, 0, 0);
 
-    // Left support arm cradling handguard (or dipping to magazine during reload)
-    const lTargetX = reloadDip > 0.05 ? -0.58 + reloadDip * 0.38 : -1.08 + aimRaise + popLift * 0.5 + moveAmt * stride * 0.06;
-    const lTargetY = reloadDip > 0.05 ? 0.48 : 0.56;
+    // Left support arm reaching naturally forward under handguard (or dipping toward magazine during reload)
+    const lTargetX = reloadDip > 0.05 ? 0.68 - reloadDip * 0.25 : 1.16 + aimRaise + popLift * 0.4 + moveAmt * stride * 0.05;
+    const lTargetY = reloadDip > 0.05 ? -0.45 : -0.64;
     rig.upperArmL.rotation.x = THREE.MathUtils.damp(rig.upperArmL.rotation.x, lTargetX, 18, dt);
     rig.upperArmL.rotation.y = THREE.MathUtils.damp(rig.upperArmL.rotation.y, lTargetY, 18, dt);
-    rig.upperArmL.rotation.z = -0.12;
-    rig.forearmL.rotation.set(-0.62 + reloadDip * 0.4, -0.28, 0);
+    rig.upperArmL.rotation.z = THREE.MathUtils.damp(rig.upperArmL.rotation.z, -0.04, 18, dt);
+    rig.forearmL.rotation.set(reloadDip > 0.05 ? 0.62 - reloadDip * 0.25 : 0.24, 0, 0);
+    wPitch = -Math.PI * 0.48 + recoil * 0.12 - reloadDip * 0.28;
+    wYaw = 0.06;
+    wRoll = reloadDip * 0.36;
   }
 
-  // Weapon pivot micro-recoil + reload roll + inspect tilt
-  const inspRoll = inspect * -0.78;
-  const inspYaw = inspect * 0.52;
-  rig.weaponPivot.position.z = -0.06 + recoil * 0.055 + inspect * -0.04;
-  rig.weaponPivot.rotation.set(
-    Math.PI * 0.44 - recoil * 0.14 + reloadDip * 0.32 - inspect * 0.25,
-    inspYaw,
-    reloadDip * -0.45 + inspRoll,
-  );
+  // Weapon pivot micro-recoil & orientation
+  rig.weaponPivot.position.z = -0.02 + recoil * 0.045;
+  rig.weaponPivot.rotation.set(wPitch, wYaw, wRoll);
 }

@@ -82,6 +82,8 @@ export const FraggoLobbyScreen: React.FC<FraggoLobbyScreenProps> = ({
   onPlay,
 }) => {
   const [inspectTrigger, setInspectTrigger] = useState(0);
+  const [resetFocusTrigger, setResetFocusTrigger] = useState(0);
+  const [focusedHeroId, setFocusedHeroId] = useState<string | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
 
   const leadHero = heroById(lobby.selectedHeroId);
@@ -229,9 +231,10 @@ export const FraggoLobbyScreen: React.FC<FraggoLobbyScreenProps> = ({
           squadIds={lobby.battleDeck}
           profile={profile}
           inspectTrigger={inspectTrigger}
+          resetFocusTrigger={resetFocusTrigger}
           graphicsQuality={lobby.graphicsQuality}
           lightingPreset={lobby.lightingPreset}
-          onHeroTap={() => setInspectTrigger((n) => n + 1)}
+          onFocusChange={setFocusedHeroId}
         />
       </div>
 
@@ -516,6 +519,15 @@ export const FraggoLobbyScreen: React.FC<FraggoLobbyScreenProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {focusedHeroId && (
+                <button
+                  type="button"
+                  onClick={() => setResetFocusTrigger((n) => n + 1)}
+                  className="rounded-xl border border-[#FFD426]/65 bg-[#0B1E44]/92 px-2.5 py-2 text-[11px] font-black text-[#FFD426] hover:bg-[#142d61] active:scale-95 transition-transform cursor-pointer touch-manipulation whitespace-nowrap"
+                >
+                  Wide View
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setInspectTrigger((n) => n + 1)}
@@ -525,7 +537,7 @@ export const FraggoLobbyScreen: React.FC<FraggoLobbyScreenProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onOpenInspector(leadHero.id)}
+                onClick={() => onOpenInspector(focusedHeroId ?? leadHero.id)}
                 className="rounded-xl border border-white/25 bg-[#0B1E44]/90 px-2.5 py-2 text-[11px] font-black text-white hover:border-[#FFD426] active:scale-95 transition-transform cursor-pointer touch-manipulation whitespace-nowrap"
               >
                 Loadout

@@ -22,15 +22,24 @@ interface LobbyStage3DProps {
   profile: PlayerProfile;
   inspectorMode?: boolean;
   inspectTrigger?: number;
+  resetFocusTrigger?: number;
   graphicsQuality?: GraphicsQuality;
   lightingPreset?: LightingPreset;
-  onHeroTap?: () => void;
+  onFocusChange?: (focusedHeroId: string | null) => void;
 }
 
-// Reusable scratch colors to prevent GC allocations inside tick loop
+// Reusable scratch colors/vectors to prevent GC allocations inside tick loop
 const _targetAccent = new THREE.Color();
 const _curAccent = new THREE.Color(0x38bdf8);
 const _warmWhite = new THREE.Color(0xfff4d6);
+const _camTargetPos = new THREE.Vector3(0, 2.02, 5.95);
+const _camTargetLook = new THREE.Vector3(0, 1.18, 0);
+const _curCamLook = new THREE.Vector3(0, 1.18, 0);
+const _rigWorldPos = new THREE.Vector3();
+const _rigWorldQuat = new THREE.Quaternion();
+const _rigForward = new THREE.Vector3();
+const _pointerNdc = new THREE.Vector2();
+const _raycaster = new THREE.Raycaster();
 
 export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
   selectedHeroId,
@@ -38,9 +47,10 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
   profile,
   inspectorMode = false,
   inspectTrigger = 0,
+  resetFocusTrigger = 0,
   graphicsQuality = GraphicsQuality.AUTO,
   lightingPreset = LightingPreset.GOLDEN_HOUR,
-  onHeroTap,
+  onFocusChange,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef({
@@ -49,12 +59,13 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
     profile,
     inspectorMode,
     lightingPreset,
-    onHeroTap,
+    onFocusChange,
   });
-  stateRef.current = { selectedHeroId, squadIds, profile, inspectorMode, lightingPreset, onHeroTap };
+  stateRef.current = { selectedHeroId, squadIds, profile, inspectorMode, lightingPreset, onFocusChange };
 
   const rebuildHeroesRef = useRef<(() => void) | null>(null);
   const triggerInspectRef = useRef<(() => void) | null>(null);
+  const resetFocusRef = useRef<(() => void) | null>(null);
   const lastHeroIdRef = useRef<string>(selectedHeroId);
 
   useEffect(() => {
@@ -67,6 +78,12 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
       triggerInspectRef.current?.();
     }
   }, [inspectTrigger]);
+
+  useEffect(() => {
+    if (resetFocusTrigger > 0) {
+      resetFocusRef.current?.();
+    }
+  }, [resetFocusTrigger]);
 
   useEffect(() => {
     const unsub = subscribeCustomModels(() => rebuildHeroesRef.current?.());
@@ -459,20 +476,31 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
     let leadRig: HeroRig | null = null;
     let squadRigs: HeroRig[] = [];
 
-    // Dynamic animation state (transitions, weapon inspect, pointer inertia)
+    // Dynamic animation & click-to-focus camera state
     let selectPop = 0;
     let burstTimer = 0;
     let inspectTimer = 0;
     let inspectBlend = 0;
+    let focusedKey: string | null = null;
     let yaw = 0.2;
     let yawVel = 0;
     let dragging = false;
     let movedDist = 0;
     let lastX = 0;
 
+    const setFocus = (key: string | null, heroId: string | null) => {
+      if (focusedKey === key) return;
+      focusedKey = key;
+      stateRef.current.onFocusChange?.(heroId);
+    };
+
+    resetFocusRef.current = () => setFocus(null, null);
+
     triggerInspectRef.current = () => {
       inspectTimer = 2.9;
-      yawVel += 0.04;
+      if (leadRig) {
+        setFocus('lead', stateRef.current.selectedHeroId);
+      }
     };
 
     const rebuildHeroes = () => {
@@ -497,9 +525,12 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
       _targetAccent.setHex(leadSpec.accentColor);
       leadRig = buildHeroRig(leadSpec, leadSkin.tintHex, false);
       leadRig.root.rotation.y = Math.PI; // face forward toward camera (+Z)
+      leadRig.root.userData.focusKey = 'lead';
+      leadRig.root.userData.focusHeroId = leadSpec.id;
       leadGroup.add(leadRig.root);
 
-      // Play smooth entrance flourish on every hero switch
+      // Play smooth entrance flourish and reset focus to show full stage on hero switch
+      setFocus(null, null);
       selectPop = 1.0;
       burstTimer = 0.65;
       inspectTimer = 0;
@@ -516,6 +547,8 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
           rig.root.position.set(sx, sy + 0.16, sz);
           rig.root.scale.multiplyScalar(0.91);
           rig.root.rotation.y = Math.PI + (idx === 0 ? 0.28 : idx === 1 ? -0.28 : 0);
+          rig.root.userData.focusKey = `squad_${idx}`;
+          rig.root.userData.focusHeroId = spec.id;
           squadGroup.add(rig.root);
           squadRigs.push(rig);
         });
@@ -524,7 +557,31 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
     rebuildHeroesRef.current = rebuildHeroes;
     rebuildHeroes();
 
-    // Pointer drag-to-spin with smooth inertia + tap-to-inspect
+    const findClickedCharacter = (clientX: number, clientY: number): { key: string; heroId: string } | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      _pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      _pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      _raycaster.setFromCamera(_pointerNdc, camera);
+
+      const targets: THREE.Object3D[] = [];
+      if (leadRig) targets.push(leadRig.root);
+      if (squadGroup.visible) {
+        for (const r of squadRigs) targets.push(r.root);
+      }
+      const hits = _raycaster.intersectObjects(targets, true);
+      if (hits.length === 0) return null;
+      let obj: THREE.Object3D | null = hits[0].object;
+      while (obj) {
+        if (typeof obj.userData?.focusKey === 'string') {
+          return { key: obj.userData.focusKey, heroId: String(obj.userData.focusHeroId ?? '') };
+        }
+        obj = obj.parent;
+      }
+      return null;
+    };
+
+    // Pointer drag-to-spin with smooth inertia + exact click-to-focus (no-op if already focused)
     const onDown = (e: PointerEvent) => {
       dragging = true;
       movedDist = 0;
@@ -536,12 +593,26 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
       const dx = e.clientX - lastX;
       lastX = e.clientX;
       movedDist += Math.abs(dx);
-      yaw += dx * 0.011;
-      yawVel = dx * 0.011;
+      if (!focusedKey || focusedKey === 'lead') {
+        yaw += dx * 0.011;
+        yawVel = dx * 0.011;
+      }
     };
-    const onUp = () => {
-      if (dragging && movedDist < 6 && stateRef.current.onHeroTap) {
-        stateRef.current.onHeroTap();
+    const onUp = (e: PointerEvent) => {
+      if (dragging && movedDist < 6 && !stateRef.current.inspectorMode) {
+        const hit = findClickedCharacter(e.clientX, e.clientY);
+        if (hit) {
+          // Already focused on this character? Do nothing so the player can inspect them steadily.
+          if (hit.key === focusedKey) {
+            dragging = false;
+            return;
+          }
+          // Move main camera close up to the clicked character on its pedestal
+          setFocus(hit.key, hit.heroId);
+        } else if (focusedKey !== null) {
+          // Tapping empty hangar space returns smoothly to wide showcase view
+          setFocus(null, null);
+        }
       }
       dragging = false;
     };
@@ -634,13 +705,13 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
         bm.visible = Math.sin(elapsed * 2.4 + idx * 1.3) > -0.15;
       });
 
-      // Animate central hero & flanking squad
+      // Animate central hero & flanking squad with natural lobby stance
       if (leadRig) {
         updateHeroRig(leadRig, {
           dt, time: elapsed, speed: 0, walkPhase: 0, crouch: 0, sprinting: false,
           airborne: false, landSquash: 0, aiming: false, recoil: 0, muzzleFlash: 0,
           reloading: 0, weaponSwitch: 0, hurtFlash: 0, deathProgress: 0,
-          inspect: inspectBlend, selectPop,
+          inspect: inspectBlend, selectPop, lobbyIdle: true,
         });
       }
       squadRigs.forEach((r, idx) => {
@@ -648,23 +719,53 @@ export const LobbyStage3D: React.FC<LobbyStage3DProps> = ({
           dt, time: elapsed + idx * 1.3, speed: 0, walkPhase: 0, crouch: 0, sprinting: false,
           airborne: false, landSquash: 0, aiming: false, recoil: 0, muzzleFlash: 0,
           reloading: 0, weaponSwitch: 0, hurtFlash: 0, deathProgress: 0,
+          lobbyIdle: true,
         });
       });
 
-      // Smooth cinematic camera framing (slight zoom-in during weapon inspect)
+      // Smooth cinematic camera framing (glides close to focused character on their desk/pedestal)
       const insp = stateRef.current.inspectorMode;
-      const targetPosZ = insp ? 4.15 : inspectBlend > 0.1 ? 4.85 : 5.95;
-      const targetPosY = insp ? 1.52 : inspectBlend > 0.1 ? 1.65 : 2.02;
-      const targetLookY = insp ? 1.15 : 1.18;
-      camera.position.x = THREE.MathUtils.damp(
-        camera.position.x,
-        Math.sin(elapsed * 0.34) * (insp ? 0.08 : 0.28),
-        2.8,
-        dt,
-      );
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetPosY, 3.8, dt);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, targetPosZ, 3.8, dt);
-      camera.lookAt(0, targetLookY, 0);
+      let targetRig: HeroRig | null = null;
+      if (!insp && focusedKey) {
+        if (focusedKey === 'lead' && leadRig) targetRig = leadRig;
+        else if (focusedKey.startsWith('squad_')) {
+          const idx = Number(focusedKey.slice(6));
+          if (Number.isInteger(idx) && squadRigs[idx]) targetRig = squadRigs[idx];
+        }
+      }
+
+      if (targetRig) {
+        targetRig.root.getWorldPosition(_rigWorldPos);
+        if (focusedKey === 'lead') {
+          // Keep lead camera straight-on so dragging spins the hero cleanly under a steady close camera
+          _camTargetPos.set(0, _rigWorldPos.y + 1.44, 3.25);
+          _camTargetLook.set(0, _rigWorldPos.y + 0.85, 0);
+        } else {
+          // Compute world forward direction (-Z in rig local space) for flanking squadmates
+          targetRig.root.getWorldQuaternion(_rigWorldQuat);
+          _rigForward.set(0, 0, -1).applyQuaternion(_rigWorldQuat).setY(0).normalize();
+          const dist = focusedKey === 'squad_2' ? 2.65 : 3.05;
+          _camTargetPos.set(
+            _rigWorldPos.x + _rigForward.x * dist,
+            _rigWorldPos.y + 1.34,
+            _rigWorldPos.z + _rigForward.z * dist,
+          );
+          _camTargetLook.set(_rigWorldPos.x, _rigWorldPos.y + 0.8, _rigWorldPos.z);
+        }
+      } else {
+        const swayX = Math.sin(elapsed * 0.34) * (insp ? 0.08 : 0.28);
+        _camTargetPos.set(swayX, insp ? 1.52 : 2.02, insp ? 4.15 : 5.95);
+        _camTargetLook.set(0, insp ? 1.15 : 1.18, 0);
+      }
+
+      const dampSpeed = targetRig ? 5.2 : 3.8;
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, _camTargetPos.x, dampSpeed, dt);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, _camTargetPos.y, dampSpeed, dt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, _camTargetPos.z, dampSpeed, dt);
+      _curCamLook.x = THREE.MathUtils.damp(_curCamLook.x, _camTargetLook.x, dampSpeed + 1, dt);
+      _curCamLook.y = THREE.MathUtils.damp(_curCamLook.y, _camTargetLook.y, dampSpeed + 1, dt);
+      _curCamLook.z = THREE.MathUtils.damp(_curCamLook.z, _camTargetLook.z, dampSpeed + 1, dt);
+      camera.lookAt(_curCamLook);
 
       renderer.render(scene, camera);
       scheduleNext(tick);
