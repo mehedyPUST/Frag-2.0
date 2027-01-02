@@ -1100,7 +1100,7 @@ fun FraggoMatchScreen(
 
                         // Killer info badge
                         if (hud.lastKillerHeroId.isNotEmpty() || hud.lastKillerName.isNotEmpty()) {
-                            val killerHero = FraggoData.heroById(hud.lastKillerHeroId.ifEmpty { "drcrow" })
+                            val killerHero = FraggoData.heroById(hud.lastKillerHeroId.ifEmpty { "luna" })
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),

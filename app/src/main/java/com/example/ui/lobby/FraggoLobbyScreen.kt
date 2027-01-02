@@ -62,7 +62,7 @@ fun FraggoLobbyScreen(
     modifier: Modifier = Modifier,
 ) {
     val activeHero = FraggoData.heroById(state.lobby.selectedHeroId)
-    val titanHero = FraggoData.heroById("titan")
+    val featuredHero = FraggoData.heroById("luna")
     val playerLevel = 1 + state.profile.trophies / 55 + state.profile.wins / 2
     val xpValue = (state.profile.totalElims * 180 + state.profile.trophies * 15 + state.profile.matches * 90) % 1000
     val arena = FraggoData.getArenaForTrophies(state.profile.trophies)
@@ -425,7 +425,7 @@ fun FraggoLobbyScreen(
                                         ) {
                                             OutlinedFragText(text = "3d 23h", fontSize = 9.sp, strokeWidthPx = 3f)
                                             Image(
-                                                painter = painterResource(titanHero.portraitRes),
+                                                painter = painterResource(featuredHero.portraitRes),
                                                 contentDescription = "Featured Event",
                                                 contentScale = ContentScale.Crop,
                                                 alignment = Alignment.TopCenter,

@@ -351,7 +351,7 @@ fun PauseOverlay(
 @Composable
 fun MatchResultOverlay(
     result: ArenaMatchResult,
-    mvpHeroId: String = "longshot",
+    mvpHeroId: String = "luna",
     onPlayAgain: () -> Unit,
     onLobby: () -> Unit,
 ) {

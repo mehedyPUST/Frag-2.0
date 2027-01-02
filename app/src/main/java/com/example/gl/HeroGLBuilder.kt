@@ -304,94 +304,12 @@ object HeroGLBuilder {
         // Standing collar / scarf base
         bodyB.addCylinder(0f, neckY - 0.015f, -0.008f, 0.108f, 0.128f, 0.072f, pri, segments = 14)
 
-        // Signature Outfit & Back Gear per Hero (matching visual identity!)
-        when (hero.id) {
-            "longshot" -> {
-                // Gold-trimmed cobalt trench coat & long split tails
-                bodyB.addBox(0f, shoulderY - 0.19f, chestRz * 1.04f, 0.074f, 0.36f, 0.022f, white)
-                bodyB.addBox(-0.046f, shoulderY - 0.19f, chestRz * 1.05f, 0.016f, 0.37f, 0.020f, trim)
-                bodyB.addBox(0.046f, shoulderY - 0.19f, chestRz * 1.05f, 0.016f, 0.37f, 0.020f, trim)
-                // High upturned trench collar
-                bodyB.addBox(0f, neckY + 0.03f, -0.04f, 0.195f, 0.10f, 0.10f, pri)
-                bodyB.addBox(0f, neckY + 0.072f, -0.04f, 0.205f, 0.024f, 0.106f, trim)
-                // Flowing coat tail split left/right
-                bodyB.addBox(-chestRx * 0.44f, hipY - 0.16f, -chestRz - 0.03f, chestRx * 0.78f, 0.54f, 0.028f, pri, rotX = 0.12f, rotZ = -0.04f)
-                bodyB.addBox(chestRx * 0.44f, hipY - 0.16f, -chestRz - 0.03f, chestRx * 0.78f, 0.54f, 0.028f, pri, rotX = 0.12f, rotZ = 0.04f)
-                bodyB.addBox(0f, hipY - 0.41f, -chestRz - 0.06f, chestRx * 1.66f, 0.042f, 0.034f, trim, rotX = 0.12f)
-            }
-            "drcrow" -> {
-                // Dark plague coat tails + twin glowing toxic alchemy vials
-                bodyB.addBox(0f, hipY - 0.15f, -chestRz - 0.04f, chestRx * 1.72f, 0.72f, 0.030f, pri, rotX = 0.14f)
-                bodyB.addBox(0f, hipY - 0.49f, -chestRz - 0.09f, chestRx * 1.76f, 0.04f, 0.036f, trim, rotX = 0.14f)
-                bodyB.addBox(0f, shoulderY - 0.14f, -chestRz - 0.06f, 0.22f, 0.22f, 0.09f, darkMetal)
-                bodyB.addCapsule(-0.075f, shoulderY - 0.12f, -chestRz - 0.10f, 0.038f, 0.18f, glow, segments = 8, emissive = 0.95f)
-                bodyB.addCapsule(0.075f, shoulderY - 0.12f, -chestRz - 0.10f, 0.038f, 0.18f, glow, segments = 8, emissive = 0.95f)
-            }
-            "andrometa" -> {
-                // Sleek pearl-white cyber wings & jet thruster pack
-                bodyB.addBox(0f, shoulderY - 0.12f, -chestRz - 0.055f, 0.16f, 0.20f, 0.08f, sec)
-                bodyB.addBox(-0.30f, shoulderY - 0.06f, -chestRz - 0.08f, 0.40f, 0.12f, 0.022f, acc, emissive = 0.82f, rotZ = 0.34f)
-                bodyB.addBox(0.30f, shoulderY - 0.06f, -chestRz - 0.08f, 0.40f, 0.12f, 0.022f, acc, emissive = 0.82f, rotZ = -0.34f)
-                bodyB.addBox(-0.24f, shoulderY - 0.16f, -chestRz - 0.09f, 0.28f, 0.07f, 0.020f, glow, emissive = 0.92f, rotZ = 0.22f)
-                bodyB.addBox(0.24f, shoulderY - 0.16f, -chestRz - 0.09f, 0.28f, 0.07f, 0.020f, glow, emissive = 0.92f, rotZ = -0.22f)
-            }
-            "ronin" -> {
-                // Layered crimson samurai armor plates + diagonal katana scabbard + gold sash
-                bodyB.addBox(-0.18f, hipY + 0.01f, 0f, 0.08f, 0.16f, 0.18f, pri, rotZ = 0.18f)
-                bodyB.addBox(0.18f, hipY + 0.01f, 0f, 0.08f, 0.16f, 0.18f, pri, rotZ = -0.18f)
-                bodyB.addCylinder(0f, neckY - 0.02f, 0f, 0.125f, 0.135f, 0.085f, pri, segments = 14) // red scarf
-                bodyB.addBox(-0.08f, hipY - 0.06f, -chestRz - 0.09f, 0.09f, 0.28f, 0.025f, pri, rotX = 0.22f, rotZ = -0.18f)
-                // Back katana sheath
-                bodyB.addCylinder(0f, shoulderY - 0.14f, -chestRz - 0.065f, 0.022f, 0.020f, 0.88f, darkMetal, segments = 8, rotZ = 0.56f)
-                bodyB.addCylinder(-0.20f, shoulderY + 0.19f, -chestRz - 0.065f, 0.032f, 0.032f, 0.06f, trim, emissive = 0.5f, rotZ = 0.56f)
-            }
-            "ranger" -> {
-                // Street-tactical yellow cropped jacket with lapels & black turtleneck
-                bodyB.addBox(0f, shoulderY - 0.18f, chestRz * 1.01f, 0.095f, 0.36f, 0.024f, sec) // turtleneck visible
-                bodyB.addSphere(0f, shoulderY - 0.07f, chestRz * 1.12f, 0.026f, 0.032f, 0.014f, glow, emissive = 0.95f) // cyan pendant
-                bodyB.addBox(-0.09f, shoulderY - 0.05f, chestRz * 1.05f, 0.05f, 0.15f, 0.022f, pri, rotZ = -0.25f)
-                bodyB.addBox(0.09f, shoulderY - 0.05f, chestRz * 1.05f, 0.05f, 0.15f, 0.022f, pri, rotZ = 0.25f)
-                bodyB.addBox(0f, shoulderY - 0.14f, -chestRz - 0.06f, 0.20f, 0.24f, 0.09f, sec)
-            }
-            "titan" -> {
-                // Massive ribbed crimson siege armor + heavy exo reactor pack
-                bodyB.addBox(0f, shoulderY - 0.12f, chestRz * 1.08f, 0.36f, 0.22f, 0.08f, pri)
-                bodyB.addBox(0f, shoulderY - 0.12f, chestRz * 1.15f, 0.14f, 0.10f, 0.03f, glow, emissive = 0.95f)
-                bodyB.addBox(0f, shoulderY - 0.10f, -chestRz - 0.13f, 0.36f, 0.38f, 0.18f, sec)
-                bodyB.addCylinder(-0.11f, shoulderY + 0.09f, -chestRz - 0.16f, 0.052f, 0.062f, 0.18f, steel, segments = 8)
-                bodyB.addCylinder(0.11f, shoulderY + 0.09f, -chestRz - 0.16f, 0.052f, 0.062f, 0.18f, steel, segments = 8)
-                bodyB.addSphere(-0.11f, shoulderY + 0.19f, -chestRz - 0.16f, 0.040f, 0.040f, 0.040f, glow, emissive = 0.95f)
-                bodyB.addSphere(0.11f, shoulderY + 0.19f, -chestRz - 0.16f, 0.040f, 0.040f, 0.040f, glow, emissive = 0.95f)
-            }
-            "vex" -> {
-                // Matte-black cyber stealth plates with glowing violet & orange circuit strips
-                bodyB.addBox(0f, shoulderY - 0.10f, -chestRz - 0.06f, 0.16f, 0.24f, 0.07f, sec)
-                bodyB.addBox(-0.08f, shoulderY - 0.15f, chestRz * 1.03f, 0.02f, 0.28f, 0.018f, glow, emissive = 0.9f, rotZ = 0.25f)
-                bodyB.addBox(0.08f, shoulderY - 0.15f, chestRz * 1.03f, 0.02f, 0.28f, 0.018f, trim, emissive = 0.9f, rotZ = -0.25f)
-            }
-            "luna" -> {
-                // Sleek white-and-teal medic suit + floating cryo-cross halo pack
-                bodyB.addBox(0f, shoulderY - 0.12f, -chestRz - 0.07f, 0.19f, 0.22f, 0.08f, white)
-                bodyB.addTorusRing(0f, shoulderY - 0.02f, -chestRz - 0.13f, 0.17f, 0.018f, glow, majorSegs = 20, minorSegs = 5, emissive = 0.95f)
-                bodyB.addBox(0f, shoulderY - 0.12f, -chestRz - 0.12f, 0.04f, 0.12f, 0.02f, glow, emissive = 0.95f)
-                bodyB.addBox(0f, shoulderY - 0.12f, -chestRz - 0.12f, 0.12f, 0.04f, 0.02f, glow, emissive = 0.95f)
-            }
-            "bolt" -> {
-                // White-and-blue winged coat with gold lining & glowing shoulder energy fins
-                bodyB.addBox(-0.14f, shoulderY - 0.04f, -chestRz - 0.07f, 0.036f, 0.36f, 0.12f, glow, emissive = 0.85f, rotX = -0.40f, rotZ = -0.18f)
-                bodyB.addBox(0.14f, shoulderY - 0.04f, -chestRz - 0.07f, 0.036f, 0.36f, 0.12f, glow, emissive = 0.85f, rotX = -0.40f, rotZ = 0.18f)
-                bodyB.addBox(-chestRx * 0.42f, hipY - 0.14f, -chestRz - 0.03f, chestRx * 0.72f, 0.44f, 0.024f, sec, rotX = 0.15f)
-                bodyB.addBox(chestRx * 0.42f, hipY - 0.14f, -chestRz - 0.03f, chestRx * 0.72f, 0.44f, 0.024f, sec, rotX = 0.15f)
-            }
-            "drake" -> {
-                // Shadow-tech engineer twin turret pylons & glowing violet triangle core
-                bodyB.addCylinder(-0.13f, shoulderY + 0.02f, -chestRz - 0.08f, 0.038f, 0.052f, 0.24f, steel, segments = 8)
-                bodyB.addCylinder(0.13f, shoulderY + 0.02f, -chestRz - 0.08f, 0.038f, 0.052f, 0.24f, steel, segments = 8)
-                bodyB.addSphere(-0.13f, shoulderY + 0.16f, -chestRz - 0.08f, 0.036f, 0.036f, 0.036f, glow, emissive = 0.95f)
-                bodyB.addSphere(0.13f, shoulderY + 0.16f, -chestRz - 0.08f, 0.036f, 0.036f, 0.036f, glow, emissive = 0.95f)
-                bodyB.addBox(0f, shoulderY - 0.12f, chestRz * 1.07f, 0.09f, 0.08f, 0.024f, glow, emissive = 0.95f, rotZ = 0.785f)
-            }
-        }
+        // Signature Outfit & Back Gear (LUNA design for LUNA + 5 copy cards)
+        // Sleek white-and-teal medic suit + floating cryo-cross halo pack
+        bodyB.addBox(0f, shoulderY - 0.12f, -chestRz - 0.07f, 0.19f, 0.22f, 0.08f, white)
+        bodyB.addTorusRing(0f, shoulderY - 0.02f, -chestRz - 0.13f, 0.17f, 0.018f, glow, majorSegs = 20, minorSegs = 5, emissive = 0.95f)
+        bodyB.addBox(0f, shoulderY - 0.12f, -chestRz - 0.12f, 0.04f, 0.12f, 0.02f, glow, emissive = 0.95f)
+        bodyB.addBox(0f, shoulderY - 0.12f, -chestRz - 0.12f, 0.12f, 0.04f, 0.02f, glow, emissive = 0.95f)
 
         // ============================================================
         // 2. CLEAN SCULPTED HUMAN HEAD, FACE & SIGNATURE HEADGEAR
@@ -565,7 +483,7 @@ object HeroGLBuilder {
         )
         // Forearm cuff / tactical bracer
         lArmB.addCylinder(0.002f, -0.39f, 0.10f, 0.048f * armSc, 0.048f * armSc, 0.072f, sec, segments = 10, rotX = -0.46f)
-        addGlovedHand(lArmB, 0.008f, -0.435f, 0.128f, skin, gloveCol, trim, armSc, gripForward = hero.id == "bolt")
+        addGlovedHand(lArmB, 0.008f, -0.435f, 0.128f, skin, gloveCol, trim, armSc, gripForward = false)
 
         val rArmB = GLMeshBuilder()
         rArmB.addLoftedSurface(

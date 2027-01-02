@@ -30,8 +30,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class LobbyGLRenderer : GLSurfaceView.Renderer {
-    @Volatile var selectedHeroId: String = "longshot"
-    @Volatile var battleDeck: List<String> = listOf("longshot", "drcrow", "andrometa", "ronin")
+    @Volatile var selectedHeroId: String = "luna"
+    @Volatile var battleDeck: List<String> = listOf("luna", "luna_copy_1", "luna_copy_2", "luna_copy_3")
     @Volatile var profile: PlayerProfile = PlayerProfile()
     @Volatile var showSquad: Boolean = true
     @Volatile var inspectorMode: Boolean = false

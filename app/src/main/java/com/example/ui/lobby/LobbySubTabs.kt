@@ -316,7 +316,7 @@ fun HeroesPanel(state: FraggoUiState, vm: FraggoViewModel, onBack: () -> Unit) {
             .border(3.dp, FragOutline, RoundedCornerShape(18.dp))
             .padding(12.dp),
     ) {
-        PanelHeader("Hero Roster (${FraggoData.HEROES.size})", "All 10 FRAGGO heroes unlocked · Tap any hero to inspect, upgrade & equip skins", onBack)
+        PanelHeader("Hero Roster (${FraggoData.HEROES.size})", "LUNA + 5 LUNA copy cards unlocked · Tap any card to inspect, upgrade & equip skins", onBack)
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(roles) { role ->

@@ -91,7 +91,7 @@ fun buildHero3DMesh(
     val breath = sin(animPhase) * 0.032f
     val legSwing = sin(animPhase * 2f) * 0.46f * walkAmp
     val armBob = sin(animPhase * 1.2f) * 0.035f
-    val isHeavy = hero.id == "titan"
+    val isHeavy = false
     val bodyW = if (isHeavy) 0.48f else 0.34f
     val bodyD = if (isHeavy) 0.28f else 0.21f
     val shoulderX = bodyW + (if (isHeavy) 0.14f else 0.11f)
@@ -134,93 +134,18 @@ fun buildHero3DMesh(
     val headY = 1.92f + breath * 1.1f
     val headLook = sin(animPhase * 0.5f) * 0.10f
     boxes += Box3D(0f, headY - 0.16f, 0f, 0.11f, 0.08f, 0.11f, darkSteel) // neck
-    boxes += Box3D(0f, headY + 0.06f, 0f, 0.23f, 0.22f, 0.23f, if (hero.id in listOf("ranger", "luna", "andrometa")) skinTone else basePrimary, localYaw = headLook)
+    boxes += Box3D(0f, headY + 0.06f, 0f, 0.23f, 0.22f, 0.23f, skinTone, localYaw = headLook)
     // Helmet top dome
     boxes += Box3D(0f, headY + 0.22f, -0.02f, 0.25f, 0.09f, 0.25f, baseSecondary, localYaw = headLook)
     // Glowing tactical visor
     boxes += Box3D(0f, headY + 0.08f, 0.23f, 0.20f, 0.075f, 0.04f, accent, localYaw = headLook, emissive = true)
 
-    // --- Signature Back Gear, Helmets & 3D Weapons per Hero ---
-    when (hero.id) {
-        "longshot" -> {
-            // Hood/Scarf cape + long scoped rail sniper rifle
-            boxes += Box3D(0f, torsoY - 0.12f, -bodyD - 0.10f, 0.28f, 0.44f, 0.05f, baseSecondary, localPitch = 0.16f)
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.02f, 0.62f + gunKickZ, 0.055f, 0.075f, 0.56f, darkSteel)
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.13f, 0.44f + gunKickZ, 0.045f, 0.045f, 0.18f, Color(0xFF0F172A)) // scope
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.13f, 0.63f + gunKickZ, 0.04f, 0.04f, 0.02f, accent, emissive = true) // lens
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.02f, 1.18f + gunKickZ, 0.04f, 0.04f, 0.08f, accent, emissive = true)
-        }
-        "drcrow" -> {
-            // Plague beak visor + glowing toxic vials backpack + plasma caster
-            boxes += Box3D(0f, headY + 0.02f, 0.30f, 0.06f, 0.05f, 0.12f, Color(0xFF0F172A), localYaw = headLook)
-            boxes += Box3D(-0.14f, torsoY + 0.04f, -bodyD - 0.12f, 0.07f, 0.24f, 0.07f, accent, emissive = true)
-            boxes += Box3D(0.14f, torsoY + 0.04f, -bodyD - 0.12f, 0.07f, 0.24f, 0.07f, accent, emissive = true)
-            boxes += Box3D(shoulderX + 0.04f, torsoY, 0.46f + gunKickZ, 0.08f, 0.10f, 0.32f, darkSteel)
-            boxes += Box3D(shoulderX + 0.04f, torsoY, 0.78f + gunKickZ, 0.065f, 0.065f, 0.06f, accent, emissive = true)
-        }
-        "andrometa" -> {
-            // Starlight winged jetpack + cyber pulse rifle
-            boxes += Box3D(-0.44f, torsoY + 0.16f, -bodyD - 0.12f, 0.28f, 0.14f, 0.04f, accent, localRoll = 0.38f, emissive = true)
-            boxes += Box3D(0.44f, torsoY + 0.16f, -bodyD - 0.12f, 0.28f, 0.14f, 0.04f, accent, localRoll = -0.38f, emissive = true)
-            boxes += Box3D(0f, torsoY + 0.05f, -bodyD - 0.12f, 0.18f, 0.24f, 0.10f, darkSteel)
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.01f, 0.50f + gunKickZ, 0.06f, 0.085f, 0.36f, baseSecondary)
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.04f, 0.62f + gunKickZ, 0.07f, 0.03f, 0.26f, accent, emissive = true)
-        }
-        "ronin" -> {
-            // Samurai Kabuto golden horn crest + katana blade + back sheath
-            boxes += Box3D(-0.16f, headY + 0.32f, 0.10f, 0.04f, 0.16f, 0.03f, FragAmber, localRoll = -0.55f, emissive = true)
-            boxes += Box3D(0.16f, headY + 0.32f, 0.10f, 0.04f, 0.16f, 0.03f, FragAmber, localRoll = 0.55f, emissive = true)
-            boxes += Box3D(-0.08f, torsoY + 0.10f, -bodyD - 0.10f, 0.045f, 0.48f, 0.045f, darkSteel, localRoll = 0.48f)
-            // Glowing katana in right hand
-            boxes += Box3D(shoulderX + 0.05f, torsoY + 0.05f, 0.26f, 0.05f, 0.05f, 0.14f, darkSteel)
-            boxes += Box3D(shoulderX + 0.05f, torsoY + 0.18f, 0.68f + gunKickZ, 0.025f, 0.045f, 0.52f, accent, localPitch = -0.25f, emissive = true)
-        }
-        "ranger" -> {
-            // Tactical antenna + heavy pulse rifle
-            boxes += Box3D(-0.22f, headY + 0.32f, -0.10f, 0.025f, 0.16f, 0.025f, FragAmber)
-            boxes += Box3D(0f, torsoY + 0.02f, -bodyD - 0.10f, 0.22f, 0.26f, 0.10f, darkSteel)
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.02f, 0.52f + gunKickZ, 0.065f, 0.09f, 0.38f, darkSteel)
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.07f, 0.56f + gunKickZ, 0.07f, 0.025f, 0.22f, accent, emissive = true)
-        }
-        "titan" -> {
-            // Massive exo-pack + giant rotary minigun
-            boxes += Box3D(0f, torsoY + 0.12f, -bodyD - 0.16f, 0.34f, 0.34f, 0.16f, baseSecondary)
-            boxes += Box3D(shoulderX + 0.08f, torsoY - 0.04f, 0.56f + gunKickZ, 0.13f, 0.13f, 0.44f, darkSteel)
-            boxes += Box3D(shoulderX + 0.08f, torsoY - 0.04f, 1.00f + gunKickZ, 0.10f, 0.10f, 0.08f, accent, emissive = true)
-            boxes += Box3D(shoulderX - 0.04f, torsoY - 0.20f, 0.42f + gunKickZ, 0.09f, 0.10f, 0.12f, FragAmber)
-        }
-        "vex" -> {
-            // Floating halo crest + silenced carbon sniper
-            boxes += Box3D(0f, headY + 0.36f, 0f, 0.24f, 0.025f, 0.24f, accent, emissive = true)
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.02f, 0.60f + gunKickZ, 0.05f, 0.07f, 0.52f, Color(0xFF0F172A))
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.11f, 0.40f + gunKickZ, 0.04f, 0.04f, 0.18f, accent, emissive = true)
-        }
-        "luna" -> {
-            // Medic halo ring pack + energy support beam emitter
-            boxes += Box3D(0f, torsoY + 0.12f, -bodyD - 0.12f, 0.22f, 0.22f, 0.06f, Color.White)
-            boxes += Box3D(0f, torsoY + 0.12f, -bodyD - 0.18f, 0.06f, 0.14f, 0.03f, accent, emissive = true)
-            boxes += Box3D(0f, torsoY + 0.12f, -bodyD - 0.18f, 0.14f, 0.06f, 0.03f, accent, emissive = true)
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.02f, 0.44f + gunKickZ, 0.06f, 0.08f, 0.28f, Color.White)
-            boxes += Box3D(shoulderX + 0.04f, torsoY + 0.02f, 0.72f + gunKickZ, 0.07f, 0.07f, 0.06f, accent, emissive = true)
-        }
-        "bolt" -> {
-            // Speed lightning fins + dual compact SMGs
-            boxes += Box3D(-0.24f, torsoY + 0.26f, -bodyD - 0.12f, 0.04f, 0.26f, 0.12f, accent, localPitch = -0.45f, emissive = true)
-            boxes += Box3D(0.24f, torsoY + 0.26f, -bodyD - 0.12f, 0.04f, 0.26f, 0.12f, accent, localPitch = -0.45f, emissive = true)
-            boxes += Box3D(0f, headY + 0.30f, -0.02f, 0.035f, 0.12f, 0.22f, accent, emissive = true)
-            boxes += Box3D(shoulderX + 0.03f, torsoY + 0.02f, 0.42f + gunKickZ, 0.055f, 0.07f, 0.24f, darkSteel)
-            boxes += Box3D(-shoulderX - 0.03f, torsoY - 0.04f, 0.26f, 0.055f, 0.07f, 0.22f, darkSteel)
-        }
-        "drake" -> {
-            // Engineer turret pylons on back + welding visor + plasma cannon
-            boxes += Box3D(-0.24f, torsoY + 0.30f, -bodyD - 0.12f, 0.09f, 0.18f, 0.09f, darkSteel)
-            boxes += Box3D(0.24f, torsoY + 0.30f, -bodyD - 0.12f, 0.09f, 0.18f, 0.09f, darkSteel)
-            boxes += Box3D(-0.24f, torsoY + 0.48f, -bodyD - 0.12f, 0.05f, 0.05f, 0.05f, accent, emissive = true)
-            boxes += Box3D(0.24f, torsoY + 0.48f, -bodyD - 0.12f, 0.05f, 0.05f, 0.05f, accent, emissive = true)
-            boxes += Box3D(shoulderX + 0.05f, torsoY + 0.01f, 0.46f + gunKickZ, 0.085f, 0.10f, 0.32f, baseSecondary)
-            boxes += Box3D(shoulderX + 0.05f, torsoY + 0.01f, 0.78f + gunKickZ, 0.07f, 0.07f, 0.05f, accent, emissive = true)
-        }
-    }
+    // --- Signature Back Gear & 3D Med-Blaster (LUNA design for LUNA + 5 copy cards) ---
+    boxes += Box3D(0f, torsoY + 0.12f, -bodyD - 0.12f, 0.22f, 0.22f, 0.06f, Color.White)
+    boxes += Box3D(0f, torsoY + 0.12f, -bodyD - 0.18f, 0.06f, 0.14f, 0.03f, accent, emissive = true)
+    boxes += Box3D(0f, torsoY + 0.12f, -bodyD - 0.18f, 0.14f, 0.06f, 0.03f, accent, emissive = true)
+    boxes += Box3D(shoulderX + 0.04f, torsoY + 0.02f, 0.44f + gunKickZ, 0.06f, 0.08f, 0.28f, Color.White)
+    boxes += Box3D(shoulderX + 0.04f, torsoY + 0.02f, 0.72f + gunKickZ, 0.07f, 0.07f, 0.06f, accent, emissive = true)
 
     return boxes.map { if (flashWhite) it.copy(color = Color.White, emissive = true) else it }
 }

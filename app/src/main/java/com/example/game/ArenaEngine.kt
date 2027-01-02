@@ -307,7 +307,7 @@ class ArenaEngine(
     init {
         if (isDuel) {
             val leadHero = FraggoData.heroById(config.playerHeroId)
-            val rivalHero = FraggoData.heroById(config.duelRivalHeroId ?: "titan")
+            val rivalHero = FraggoData.heroById(config.duelRivalHeroId ?: "luna")
             val p = ArenaUnit("blue_0", leadHero, Team.BLUE, profile.heroLevels[leadHero.id] ?: 1, true, 0f, 26f, 0f)
             val r = ArenaUnit("red_0", rivalHero, Team.RED, profile.heroLevels[leadHero.id] ?: 1, false, 0f, -26f, PI.toFloat())
             units.add(p)
@@ -348,7 +348,7 @@ class ArenaEngine(
                     MatchMode.PRACTICE -> "PRACTICE RANGE"
                     else -> "SOLARIS ARENA"
                 },
-                if (isPractice) "TEST ALL 4 HEROES" else "DESTROY ENEMY CORE",
+                if (isPractice) "TEST LUNA + COPY SQUAD" else "DESTROY ENEMY CORE",
                 0xFFFACC15L,
                 2.2f,
             )
@@ -401,39 +401,11 @@ class ArenaEngine(
         audio.playUltimate()
         setBanner(u.hero.ultimateName.uppercase(), u.hero.name, u.hero.accentColor, 1.8f)
 
-        val dirX = sin(u.yaw)
-        val dirZ = -cos(u.yaw)
-        when (u.hero.id) {
-            "longshot", "vex" -> {
-                for (ang in listOf(-0.08f, 0f, 0.08f)) {
-                    val sy = u.yaw + ang
-                    fireHitscanRay(u, sin(sy), -cos(sy), (u.damage * 2.1f).roundToInt(), u.hero.accentColor, 6f, piercing = true)
-                }
-            }
-            "drcrow", "ronin", "titan", "bolt" -> {
-                waves.add(ArenaWave(u.x, u.z, u.hero.accentColor, 16f, 0.55f, 0.55f))
-                u.hp = (u.hp + 180).coerceAtMost(u.maxHp)
-                audio.playExplosion()
-                damageArea(u, u.x, u.z, 15f, (u.damage * 2.6f).roundToInt(), u.hero.accentColor)
-            }
-            "luna" -> {
-                waves.add(ArenaWave(u.x, u.z, 0xFF22D3EEL, 22f, 0.65f, 0.65f))
-                units.filter { it.team == u.team && it.alive }.forEach { ally ->
-                    ally.hp = ally.maxHp
-                    ally.overchargeTimer = 5f
-                }
-            }
-            "drake" -> {
-                turrets.add(ArenaTurret(u.team, u.x - 2.5f, u.z + dirZ * 3f, 14f, 0f, 22, u.hero.accentColor))
-                turrets.add(ArenaTurret(u.team, u.x + 2.5f, u.z + dirZ * 3f, 14f, 0f, 22, u.hero.accentColor))
-                waves.add(ArenaWave(u.x, u.z, u.hero.accentColor, 10f, 0.45f, 0.45f))
-            }
-            else -> {
-                // Andrometa / Ranger overdrive + heal
-                u.hp = (u.hp + 150).coerceAtMost(u.maxHp)
-                u.ammo = u.hero.magSize
-                waves.add(ArenaWave(u.x, u.z, u.hero.accentColor, 11f, 0.45f, 0.45f))
-            }
+        // Team Recovery (LUNA signature ultimate)
+        waves.add(ArenaWave(u.x, u.z, 0xFF22D3EEL, 22f, 0.65f, 0.65f))
+        units.filter { it.team == u.team && it.alive }.forEach { ally ->
+            ally.hp = ally.maxHp
+            ally.overchargeTimer = 5f
         }
     }
 
@@ -942,31 +914,10 @@ class ArenaEngine(
         u.abilityCooldown = u.hero.abilityCooldown
         if (u.isPlayer) audio.playAbility()
 
-        val dirX = sin(u.yaw)
-        val dirZ = -cos(u.yaw)
-        when (u.hero.id) {
-            "longshot", "vex" -> {
-                fireHitscanRay(u, dirX, dirZ, (u.damage * 2.2f * damageMult).roundToInt(), u.hero.accentColor, 5.2f, piercing = true)
-            }
-            "ranger", "andrometa" -> {
-                moveWithCollision(u, dirX * 7.5f, dirZ * 7.5f)
-                u.hp = (u.hp + 95).coerceAtMost(u.maxHp)
-                waves.add(ArenaWave(u.x, u.z, u.hero.accentColor, 5.5f, 0.35f, 0.35f))
-            }
-            "titan", "ronin", "bolt", "drcrow" -> {
-                waves.add(ArenaWave(u.x, u.z, u.hero.accentColor, 10.5f, 0.42f, 0.42f))
-                damageArea(u, u.x + dirX * 2f, u.z + dirZ * 2f, 10f, (u.damage * 1.75f * damageMult).roundToInt(), u.hero.accentColor)
-            }
-            "luna" -> {
-                waves.add(ArenaWave(u.x, u.z, 0xFF22D3EEL, 12f, 0.45f, 0.45f))
-                units.filter { it.team == u.team && it.alive && hypot(it.x - u.x, it.z - u.z) < 15f }.forEach { ally ->
-                    ally.hp = (ally.hp + 150).coerceAtMost(ally.maxHp)
-                }
-            }
-            "drake" -> {
-                turrets.add(ArenaTurret(u.team, u.x + dirX * 2.8f, u.z + dirZ * 2.8f, 10f, 0f, 18, u.hero.accentColor))
-                waves.add(ArenaWave(u.x + dirX * 2.8f, u.z + dirZ * 2.8f, u.hero.accentColor, 5f, 0.3f, 0.3f))
-            }
+        // Healing Drone (LUNA signature ability)
+        waves.add(ArenaWave(u.x, u.z, 0xFF22D3EEL, 12f, 0.45f, 0.45f))
+        units.filter { it.team == u.team && it.alive && hypot(it.x - u.x, it.z - u.z) < 15f }.forEach { ally ->
+            ally.hp = (ally.hp + 150).coerceAtMost(ally.maxHp)
         }
     }
 

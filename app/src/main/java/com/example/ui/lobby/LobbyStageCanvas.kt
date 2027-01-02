@@ -39,11 +39,9 @@ import kotlin.math.sin
 
 /**
  * Full-bleed 16:9 golden-hour coastal Miami lobby stage matching Target Lobby (Image 2).
- * - Displays the high-detail photorealistic sunset plaza with all 4 semi-realistic squad heroes
- *   when LUNA is selected (default view), eliminating boxy mannequins and SurfaceSyncGroup stalls.
- * - Seamlessly swaps to the matching empty coastal sunset plaza with a sleek holographic hero
- *   showcase whenever the player switches lead hero, while keeping SPIN 3D hooked to the live
- *   360° 3D Hero Inspector modal.
+ * - Displays the high-detail photorealistic sunset plaza with only LUNA on the center cyan pad
+ *   (all flanking pads empty) for LUNA and all 5 LUNA copy cards.
+ * - SPIN 3D opens the live 360° 3D Hero Inspector modal.
  */
 @Composable
 fun LobbyStageBackdrop(
@@ -58,7 +56,6 @@ fun LobbyStageBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val activeHero = FraggoData.heroById(selectedHeroId)
-    val isTargetSquadHero = selectedHeroId == "luna"
 
     val ambient = rememberInfiniteTransition(label = "lobby_ambient")
     val pulse by ambient.animateFloat(
@@ -79,12 +76,10 @@ fun LobbyStageBackdrop(
             .fillMaxSize()
             .background(Color(0xFF1A2232)),
     ) {
-        // Full-bleed edge-to-edge 16:9 coastal sunset plaza (zero white borders / rounded frames)
+        // Full-bleed edge-to-edge 16:9 coastal sunset plaza with only LUNA centered on the cyan pad
         Image(
-            painter = painterResource(
-                id = if (isTargetSquadHero) R.drawable.img_lobby_sunset_squad else R.drawable.img_lobby_sunset_bg,
-            ),
-            contentDescription = "Sunset coastal city lobby plaza",
+            painter = painterResource(id = R.drawable.img_lobby_luna_only),
+            contentDescription = "Sunset coastal city lobby plaza featuring Luna",
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
@@ -118,36 +113,6 @@ fun LobbyStageBackdrop(
             }
         }
 
-        // Sleek holographic full-body showcase when another hero (not default LUNA) is selected
-        if (!isTargetSquadHero && showSquad && !dimmed) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(top = 6.dp, bottom = 92.dp)
-                    .widthIn(max = 210.dp)
-                    .fillMaxHeight(0.60f)
-                    .shadow(18.dp, RoundedCornerShape(18.dp), ambientColor = activeHero.accent, spotColor = Color(0xFF4FE7FF))
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xCC0D1829))
-                    .border(2.dp, activeHero.accent.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
-                    .clickable { onInspectHero(activeHero.id) },
-            ) {
-                Image(
-                    painter = painterResource(activeHero.artRes),
-                    contentDescription = activeHero.name,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC071122)))),
-                )
-            }
-        }
 
         // Clean top & bottom readability vignettes matching Image 2's balanced contrast
         Box(

@@ -97,7 +97,7 @@ fun DuelRoomModal(state: FraggoUiState, vm: FraggoViewModel) {
                             lineHeight = 24.sp,
                         )
                         Text(
-                            text = "All 10 Heroes · 8-Digit ID · 4-Digit Pass · First to 5 KOs",
+                            text = "LUNA + 5 Copies · 8-Digit ID · 4-Digit Pass · First to 5 KOs",
                             fontFamily = BodyFont,
                             fontSize = 11.sp,
                             color = FragSky,
@@ -197,7 +197,7 @@ fun DuelRoomModal(state: FraggoUiState, vm: FraggoViewModel) {
                         )
                     }
 
-                    // All 10 Hero Picker
+                    // LUNA + 5 Copy Cards Picker
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(FraggoData.HEROES, key = { it.id }) { h ->
                             val selected = pickedHeroId == h.id

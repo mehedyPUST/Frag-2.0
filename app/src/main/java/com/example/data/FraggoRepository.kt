@@ -113,16 +113,21 @@ class FraggoRepository(context: Context) {
     }.getOrNull()
 
     private fun sanitizeProfile(loaded: PlayerProfile): PlayerProfile {
+        val validIds = FraggoData.HEROES.map { it.id }.toSet()
         val hasBackup = prefs.contains(KEY_BACKUP_COINS) || prefs.contains(KEY_BACKUP_GEMS)
         val safeCoins = if (loaded.coins < 0 && hasBackup) prefs.getInt(KEY_BACKUP_COINS, 450) else loaded.coins.coerceAtLeast(0)
         val safeGems = if (loaded.gems < 0 && hasBackup) prefs.getInt(KEY_BACKUP_GEMS, 40) else loaded.gems.coerceAtLeast(0)
         val mergedUnlocked = FraggoData.defaultUnlockedSkins().mapValues { (id, def) ->
             (def + (loaded.unlockedSkins[id] ?: emptyList())).distinct()
         }
-        val mergedEquipped = (FraggoData.defaultEquippedSkins() + loaded.equippedSkins).mapValues { (heroId, skinId) ->
+        val mergedEquipped = FraggoData.defaultEquippedSkins().mapValues { (heroId, defSkin) ->
+            val skinId = loaded.equippedSkins[heroId] ?: defSkin
             val allowed = mergedUnlocked[heroId] ?: listOf("default")
             if (skinId in allowed) skinId else "default"
         }
+        val filteredLevels = loaded.heroLevels
+            .filterKeys { it in validIds }
+            .mapValues { (_, lvl) -> lvl.coerceAtLeast(1) }
         return loaded.copy(
             coins = safeCoins,
             gems = safeGems,
@@ -131,7 +136,7 @@ class FraggoRepository(context: Context) {
             wins = loaded.wins.coerceAtLeast(0),
             matches = loaded.matches.coerceAtLeast(0),
             totalElims = loaded.totalElims.coerceAtLeast(0),
-            heroLevels = FraggoData.defaultHeroLevels() + loaded.heroLevels.mapValues { (_, lvl) -> lvl.coerceAtLeast(1) },
+            heroLevels = FraggoData.defaultHeroLevels() + filteredLevels,
             unlockedSkins = mergedUnlocked,
             equippedSkins = mergedEquipped,
         )
@@ -253,11 +258,16 @@ class FraggoRepository(context: Context) {
             if (h.id !in cleanedDeck) cleanedDeck.add(h.id)
         }
         val slots = (0..3).map { i -> loaded.chestSlots.getOrNull(i) }
+        val filteredCards = loaded.heroCards.filterKeys { it in validIds }
+        val cleanedFriends = loaded.friends.map { f ->
+            if (f.heroId in validIds) f else f.copy(heroId = "luna")
+        }
         return loaded.copy(
             battleDeck = cleanedDeck.take(4),
             selectedHeroId = if (loaded.selectedHeroId in validIds) loaded.selectedHeroId else "luna",
             chestSlots = slots,
-            heroCards = FraggoData.defaultHeroCards() + loaded.heroCards,
+            heroCards = FraggoData.defaultHeroCards() + filteredCards,
+            friends = cleanedFriends,
             playerName = loaded.playerName.trim().ifEmpty { "Pilot" },
             sensitivity = loaded.sensitivity.coerceIn(0.4f, 2.0f),
         )
