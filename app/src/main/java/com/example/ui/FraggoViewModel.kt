@@ -35,7 +35,11 @@ data class FraggoUiState(
     val roleFilter: HeroRoleClass? = null,
     val selectedMode: MatchMode = MatchMode.CLASSIC,
     val bootProgress: Int = 0,
+    val bootSecsLeft: Int = 5,
     val showBoot: Boolean = true,
+    val showMatchLoading: Boolean = false,
+    val matchLoadingProgress: Int = 0,
+    val matchLoadingSecsLeft: Int = 5,
     val activeMatch: ActiveMatchConfig? = null,
     val duelCountdown: Int? = null,
     val lastResult: ArenaMatchResult? = null,
@@ -78,6 +82,7 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var storageLoaded = false
     private var toastJob: Job? = null
     private var countdownJob: Job? = null
+    private var matchLoadJob: Job? = null
     private var lotteryJob: Job? = null
 
     init {
@@ -102,29 +107,31 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(nowMs = System.currentTimeMillis()) }
             }
         }
-        // Fast boot intro animation (waits cleanly for background storage load if needed)
+        // 5-second Free Fire-style boot loading screen (waits for storage snapshot if needed)
         viewModelScope.launch {
-            var p = 0
-            while (p < 100) {
-                delay(70L)
-                p = (p + 14).coerceAtMost(100)
-                _state.update { it.copy(bootProgress = p) }
+            val totalMs = 5000L
+            val stepMs = 50L
+            var elapsed = 0L
+            while (elapsed < totalMs) {
+                delay(stepMs)
+                elapsed = (elapsed + stepMs).coerceAtMost(totalMs)
+                val pct = ((elapsed * 100L) / totalMs).toInt().coerceIn(0, 100)
+                val secs = (((totalMs - elapsed) + 999L) / 1000L).toInt().coerceIn(0, 5)
+                _state.update { it.copy(bootProgress = pct, bootSecsLeft = secs.coerceAtLeast(1)) }
             }
             var waitCount = 0
             while (!storageLoaded && waitCount < 40) {
                 delay(25L)
                 waitCount++
             }
-            delay(180L)
-            _state.update { it.copy(showBoot = false) }
+            _state.update { it.copy(bootProgress = 100, showBoot = false) }
         }
     }
 
     fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     fun dismissBoot() {
-        if (!storageLoaded) return
-        _state.update { it.copy(showBoot = false, bootProgress = 100) }
+        // Keep the full 5-second boot screen running as requested
     }
 
     fun showToast(text: String) {
@@ -235,13 +242,22 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         val curLvl = s.profile.heroLevels[heroId] ?: 1
         val cost = FraggoData.getUpgradeCost(curLvl)
+        val cardCost = FraggoData.getCardsNeededForLevel(curLvl)
+        val ownedCards = s.lobby.heroCards[heroId] ?: 0
         if (s.profile.coins < cost) {
             showToast("Need $cost Coins to upgrade!")
             return
         }
+        if (ownedCards < cardCost) {
+            showToast("Need $cardCost Cards to upgrade!")
+            return
+        }
         val nextLevels = s.profile.heroLevels.toMutableMap()
         nextLevels[heroId] = curLvl + 1
+        val nextCards = s.lobby.heroCards.toMutableMap()
+        nextCards[heroId] = (ownedCards - cardCost).coerceAtLeast(0)
         saveProfile(s.profile.copy(coins = s.profile.coins - cost, heroLevels = nextLevels))
+        saveLobby(s.lobby.copy(heroCards = nextCards, seasonXp = s.lobby.seasonXp + 25))
         audio.playUltimate()
         showToast("${FraggoData.heroById(heroId).name} upgraded to LV ${curLvl + 1}!")
     }
@@ -571,6 +587,11 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
     fun spinLottery(free: Boolean) {
         val s = _state.value
         if (s.lotterySpinning) return
+        val today = todayKey()
+        if (free && s.lobby.lotteryFreeUsedDate == today) {
+            _state.update { it.copy(lotteryResult = "Free spin already used today.") }
+            return
+        }
         if (!free && s.profile.gems < 25) {
             _state.update { it.copy(lotteryResult = "Need 25 Gems to spin again.") }
             return
@@ -792,11 +813,16 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
             squadHeroIds = deck.take(4),
             duelRivalHeroId = duelRivalHeroId,
         )
+        matchLoadJob?.cancel()
+        countdownJob?.cancel()
         _state.update {
             it.copy(
                 selectedMode = mode,
                 activeMatch = config,
-                phase = GamePhase.PLAYING,
+                phase = GamePhase.PAUSED,
+                showMatchLoading = true,
+                matchLoadingProgress = 0,
+                matchLoadingSecsLeft = 5,
                 lastResult = null,
                 showMissions = false,
                 showGiftModal = false,
@@ -813,39 +839,63 @@ class FraggoViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         audio.playSwitch()
-        if (withCountdown) {
-            countdownJob?.cancel()
-            countdownJob = viewModelScope.launch {
-                for (c in 3 downTo 1) {
-                    _state.update { it.copy(duelCountdown = c) }
-                    audio.playCountdown(false)
-                    delay(850L)
+        matchLoadJob = viewModelScope.launch {
+            val totalMs = 5000L
+            val stepMs = 50L
+            var elapsed = 0L
+            while (elapsed < totalMs) {
+                delay(stepMs)
+                elapsed = (elapsed + stepMs).coerceAtMost(totalMs)
+                val pct = ((elapsed * 100L) / totalMs).toInt().coerceIn(0, 100)
+                val secs = (((totalMs - elapsed) + 999L) / 1000L).toInt().coerceIn(1, 5)
+                _state.update { it.copy(matchLoadingProgress = pct, matchLoadingSecsLeft = secs) }
+            }
+            _state.update {
+                it.copy(
+                    matchLoadingProgress = 100,
+                    showMatchLoading = false,
+                    phase = GamePhase.PLAYING,
+                )
+            }
+            if (withCountdown) {
+                countdownJob?.cancel()
+                countdownJob = viewModelScope.launch {
+                    for (c in 3 downTo 1) {
+                        _state.update { it.copy(duelCountdown = c) }
+                        audio.playCountdown(false)
+                        delay(850L)
+                    }
+                    _state.update { it.copy(duelCountdown = 0) }
+                    audio.playCountdown(true)
+                    delay(650L)
+                    _state.update { it.copy(duelCountdown = null) }
                 }
-                _state.update { it.copy(duelCountdown = 0) }
-                audio.playCountdown(true)
-                delay(650L)
-                _state.update { it.copy(duelCountdown = null) }
             }
         }
     }
 
     fun pauseMatch() {
+        if (_state.value.showMatchLoading) return
         if (_state.value.phase == GamePhase.PLAYING) {
             _state.update { it.copy(phase = GamePhase.PAUSED) }
         }
     }
 
     fun resumeMatch() {
+        if (_state.value.showMatchLoading) return
         if (_state.value.phase == GamePhase.PAUSED) {
             _state.update { it.copy(phase = GamePhase.PLAYING) }
         }
     }
 
     fun returnToLobby() {
+        matchLoadJob?.cancel()
         countdownJob?.cancel()
         _state.update {
             it.copy(
                 phase = GamePhase.TITLE,
+                showMatchLoading = false,
+                matchLoadingProgress = 0,
                 activeMatch = null,
                 duelCountdown = null,
                 lastResult = null,

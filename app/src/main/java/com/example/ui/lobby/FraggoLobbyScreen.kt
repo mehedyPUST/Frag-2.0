@@ -87,6 +87,7 @@ fun FraggoLobbyScreen(
             dimmed = state.navTab != LobbyNavTab.HOME,
             onSelectHero = { vm.selectHero(it) },
             onInspectHero = { vm.setShowHeroInspector(it) },
+            onCycleHero = { vm.cycleHero(it) },
         )
 
         Column(
@@ -114,11 +115,10 @@ fun FraggoLobbyScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .offset(y = 0.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFF059669))
-                                .border(2.5.dp, FragOutline, RoundedCornerShape(9.dp)),
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFF475569), Color(0xFF1E293B))))
+                                .border(2.5.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp)),
                         ) {
                             Image(
                                 painter = painterResource(activeHero.portraitRes),
@@ -154,22 +154,26 @@ fun FraggoLobbyScreen(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .width(62.dp)
-                                        .height(15.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(FragOutline)
-                                        .border(1.8.dp, FragOutline, RoundedCornerShape(5.dp)),
+                                        .width(74.dp)
+                                        .height(18.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xE6071120))
+                                        .border(1.8.dp, FragOutline, RoundedCornerShape(6.dp)),
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .fillMaxWidth((xpValue / 1000f).coerceIn(0.18f, 1f))
-                                            .background(Brush.horizontalGradient(listOf(FragSky, Color(0xFF3B82F6)))),
+                                            .background(Brush.horizontalGradient(listOf(FragSky, Color(0xFF2563EB)))),
                                     )
-                                    OutlinedFragText(
+                                    Text(
                                         text = "${xpValue / 20}/50",
-                                        fontSize = 9.sp,
-                                        strokeWidthPx = 3f,
+                                        fontFamily = DisplayFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 10.sp,
+                                        lineHeight = 10.sp,
+                                        color = Color.White,
+                                        maxLines = 1,
                                         modifier = Modifier.align(Alignment.Center),
                                     )
                                 }
@@ -383,39 +387,39 @@ fun FraggoLobbyScreen(
                                         .padding(vertical = 1.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    // 1. Events Medal Button + Featured Event Card
+                                    // 1. Events Star Button + Featured Event Card
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Box(
                                             modifier = Modifier
-                                                .size(width = 44.dp, height = 36.dp)
+                                                .size(width = 44.dp, height = 38.dp)
                                                 .testTag("events_nav_button"),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .shadow(3.dp, RoundedCornerShape(10.dp), ambientColor = FragHardShadow)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(Brush.verticalGradient(listOf(Color(0xFFFDE047), FragAmber, FragOrangeDeep)))
-                                                    .border(2.5.dp, FragOutline, RoundedCornerShape(10.dp))
+                                                    .shadow(3.dp, RoundedCornerShape(11.dp), ambientColor = FragHardShadow)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(Brush.verticalGradient(listOf(Color(0xFFFEF08A), FragAmber, FragOrangeDeep)))
+                                                    .border(2.5.dp, FragOutline, RoundedCornerShape(11.dp))
                                                     .clickable { vm.setNavTab(LobbyNavTab.EVENTS) },
                                                 contentAlignment = Alignment.Center,
                                             ) {
-                                                Icon(Icons.Filled.MilitaryTech, contentDescription = "Events", tint = Color.White, modifier = Modifier.size(22.dp))
+                                                Icon(Icons.Filled.Star, contentDescription = "Events", tint = Color.White, modifier = Modifier.size(24.dp))
                                             }
-                                            PulsingBadge("NEW", FragCrimson, modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
+                                            PulsingBadge("NEW", FragCrimson, modifier = Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp))
                                         }
-                                        // Featured Event Banner Card (3d 23h + Titan Portrait)
+                                        // Featured Event Banner Card (3d 23h + Hero Portrait)
                                         Row(
                                             modifier = Modifier
-                                                .height(36.dp)
-                                                .width(78.dp)
-                                                .shadow(3.dp, RoundedCornerShape(10.dp), ambientColor = FragHardShadow)
-                                                .clip(RoundedCornerShape(10.dp))
+                                                .height(38.dp)
+                                                .width(82.dp)
+                                                .shadow(3.dp, RoundedCornerShape(11.dp), ambientColor = FragHardShadow)
+                                                .clip(RoundedCornerShape(11.dp))
                                                 .background(Brush.horizontalGradient(listOf(Color(0xFFB45309), Color(0xFFF59E0B), Color(0xFFFDE047))))
-                                                .border(2.5.dp, FragOutline, RoundedCornerShape(10.dp))
+                                                .border(2.5.dp, FragOutline, RoundedCornerShape(11.dp))
                                                 .clickable { vm.setShowGiftsModal(true) }
-                                                .padding(start = 5.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                                .padding(start = 6.dp, end = 3.dp, top = 2.dp, bottom = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
@@ -426,9 +430,9 @@ fun FraggoLobbyScreen(
                                                 contentScale = ContentScale.Crop,
                                                 alignment = Alignment.TopCenter,
                                                 modifier = Modifier
-                                                    .size(28.dp)
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .border(1.dp, FragOutline.copy(alpha = 0.5f), RoundedCornerShape(6.dp)),
+                                                    .size(30.dp)
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .border(1.2.dp, FragOutline.copy(alpha = 0.6f), RoundedCornerShape(7.dp)),
                                             )
                                         }
                                     }
@@ -436,9 +440,11 @@ fun FraggoLobbyScreen(
                                     // 2. SHOP
                                     RefNavButton(
                                         label = "SHOP",
-                                        icon = Icons.Filled.ShoppingBag,
-                                        iconTint = Color(0xFFFDE047),
-                                        gradient = Brush.verticalGradient(listOf(Color(0xFFFEF08A), FragAmber, FragOrangeDeep)),
+                                        icon = Icons.Filled.ShoppingCart,
+                                        iconTint = Color.White,
+                                        gradient = Brush.verticalGradient(listOf(Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFFD97706))),
+                                        textColor = Color.White,
+                                        strokeColor = Color(0xFF5A2B00),
                                         badge = if (freeReady) "FREE" else null,
                                         badgeColor = FragGreen,
                                         onClick = { vm.setNavTab(LobbyNavTab.SHOP) },
@@ -448,7 +454,9 @@ fun FraggoLobbyScreen(
                                         label = "LOTTERY",
                                         icon = Icons.Filled.Casino,
                                         iconTint = Color(0xFFEA580C),
-                                        gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFFFFBEB), Color(0xFFFDE68A))),
+                                        gradient = Brush.verticalGradient(listOf(Color(0xFFFFFDF2), Color(0xFFFEF3C7), Color(0xFFFCD34D))),
+                                        textColor = Color(0xFF451A03),
+                                        strokeColor = Color(0xFFFFFDF2),
                                         badge = if (freeLottery) "1" else null,
                                         badgeColor = FragCrimson,
                                         onClick = { vm.setShowLotteryModal(true) },
@@ -458,7 +466,7 @@ fun FraggoLobbyScreen(
                                         label = "DECK",
                                         icon = Icons.Filled.Style,
                                         iconTint = Color.White,
-                                        gradient = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1D4ED8))),
+                                        gradient = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1E3A8A))),
                                         onClick = { vm.setNavTab(LobbyNavTab.DECK) },
                                     )
                                     // 5. CLUB
@@ -466,17 +474,17 @@ fun FraggoLobbyScreen(
                                         label = "CLUB",
                                         icon = Icons.Filled.Shield,
                                         iconTint = Color(0xFFFDE047),
-                                        gradient = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1D4ED8))),
+                                        gradient = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1E3A8A))),
                                         badge = if (clubChestReady) "!" else null,
                                         badgeColor = FragCrimson,
                                         onClick = { vm.setNavTab(LobbyNavTab.CLUB) },
                                     )
-                                    // 6. FRIENDS (matching commit left stack!)
+                                    // 6. FRIENDS (compact navy bar matching screenshot)
                                     RefNavButton(
                                         label = "FRIENDS",
                                         icon = Icons.Filled.Groups,
-                                        iconTint = Color(0xFFBAE6FD),
-                                        gradient = Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF1D4ED8))),
+                                        iconTint = Color(0xFFE0F2FE),
+                                        gradient = Brush.verticalGradient(listOf(Color(0xFF1E4D8C), Color(0xFF0F2B56))),
                                         onClick = { vm.setShowFriendsModal(true) },
                                     )
                                 }
@@ -538,49 +546,23 @@ fun FraggoLobbyScreen(
                                         }
                                     }
 
-                                    // Heroes 3D Roster pill
+                                    // Heroes 3D Roster square glass pill
                                     Column(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(FragOutline.copy(alpha = 0.88f))
-                                            .border(2.dp, FragSky.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                            .size(width = 56.dp, height = 56.dp)
+                                            .shadow(6.dp, RoundedCornerShape(14.dp))
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Brush.verticalGradient(listOf(Color(0xDD14233C), Color(0xEE0B1424))))
+                                            .border(1.8.dp, Color(0x994FE7FF), RoundedCornerShape(14.dp))
                                             .testTag("heroes_nav_button")
-                                            .clickable { vm.setNavTab(LobbyNavTab.HEROES) }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            .clickable { vm.setNavTab(LobbyNavTab.HEROES) },
                                         horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
                                     ) {
-                                        Icon(Icons.Filled.AutoAwesome, contentDescription = "Heroes", tint = FragAmber, modifier = Modifier.size(16.dp))
-                                        Text("HEROES", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 8.sp, color = Color.White)
-                                    }
-                                }
-
-                                // Subtle Hero Cycle Arrows framing the 3D lead pedestal
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(bottom = 12.dp)
-                                        .widthIn(max = 280.dp)
-                                        .fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    IconButton(
-                                        onClick = { vm.cycleHero(-1) },
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(FragOutline.copy(alpha = 0.60f))
-                                            .border(1.5.dp, FragSky.copy(alpha = 0.55f), CircleShape),
-                                    ) {
-                                        Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous Hero", tint = Color.White)
-                                    }
-                                    IconButton(
-                                        onClick = { vm.cycleHero(1) },
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(FragOutline.copy(alpha = 0.60f))
-                                            .border(1.5.dp, FragSky.copy(alpha = 0.55f), CircleShape),
-                                    ) {
-                                        Icon(Icons.Filled.ChevronRight, contentDescription = "Next Hero", tint = Color.White)
+                                        Icon(Icons.Filled.AutoAwesome, contentDescription = "Heroes", tint = Color(0xFFFACC15), modifier = Modifier.size(22.dp))
+                                        Spacer(Modifier.height(2.dp))
+                                        Text("HEROES", fontFamily = DisplayFont, fontWeight = FontWeight.Black, fontSize = 9.sp, color = Color.White, letterSpacing = 0.3.sp)
                                     }
                                 }
                             }
@@ -606,7 +588,7 @@ fun FraggoLobbyScreen(
                     // BOTTOM-LEFT: Sky-Blue FRAG PASS card with tilted overhanging yellow FRAG / PASS tag
                     Box(
                         modifier = Modifier
-                            .width(154.dp)
+                            .width(164.dp)
                             .height(62.dp)
                             .testTag("frag_pass_button")
                             .clickable { vm.setShowMissions(true, "pass") },
@@ -616,13 +598,25 @@ fun FraggoLobbyScreen(
                                 .fillMaxWidth()
                                 .height(54.dp)
                                 .align(Alignment.BottomStart)
-                                .shadow(5.dp, RoundedCornerShape(14.dp), ambientColor = FragHardShadow)
+                                .shadow(6.dp, RoundedCornerShape(14.dp), ambientColor = FragHardShadow)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Brush.linearGradient(listOf(Color(0xFFE0F2FE), Color(0xFFBAE6FD), Color(0xFF38BDF8))))
-                                .border(3.dp, FragOutline, RoundedCornerShape(14.dp))
+                                .border(2.5.dp, FragOutline, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 7.dp, vertical = 5.dp),
                         ) {
-                            // Top-right Gem + Coin mini icons
+                            // Player name + Top-right Gem + Coin mini icons
+                            Text(
+                                text = state.lobby.playerName,
+                                fontFamily = DisplayFont,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                color = FragOutline,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 46.dp, top = 2.dp, end = 40.dp),
+                            )
                             Row(
                                 modifier = Modifier.align(Alignment.TopEnd),
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -728,7 +722,8 @@ fun FraggoLobbyScreen(
                                 val botLabel = if (isReady) "READY" else "ARENA ${arena.second}"
                                 Column(
                                     modifier = Modifier
-                                        .width(58.dp)
+                                        .width(56.dp)
+                                        .heightIn(min = 48.dp, max = 58.dp)
                                         .minimumInteractiveComponentSize()
                                         .clickable {
                                             when {
@@ -743,15 +738,15 @@ fun FraggoLobbyScreen(
                                 ) {
                                     OutlinedFragText(
                                         text = topLabel,
-                                        fontSize = 10.sp,
+                                        fontSize = 9.sp,
                                         color = if (isReady) Color(0xFF86EFAC) else Color.White,
-                                        strokeWidthPx = 3.5f,
+                                        strokeWidthPx = 3f,
                                     )
-                                    ArenaChestPurpleGraphic(isReady = isReady, width = 50.dp, height = 40.dp)
+                                    ArenaChestPurpleGraphic(isReady = isReady, width = 44.dp, height = 34.dp)
                                     OutlinedFragText(
                                         text = botLabel,
-                                        fontSize = 9.sp,
-                                        strokeWidthPx = 3.5f,
+                                        fontSize = 8.sp,
+                                        strokeWidthPx = 3f,
                                     )
                                 }
                             }
@@ -945,6 +940,8 @@ private fun RefNavButton(
     onClick: () -> Unit,
     badge: String? = null,
     badgeColor: Color = FragGreen,
+    textColor: Color = Color.White,
+    strokeColor: Color = FragOutline,
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -1004,8 +1001,10 @@ private fun RefNavButton(
                 OutlinedFragText(
                     text = label,
                     fontSize = 14.sp,
+                    color = textColor,
+                    strokeColor = strokeColor,
                     fontStyle = FontStyle.Italic,
-                    strokeWidthPx = 4f,
+                    strokeWidthPx = 3.5f,
                     letterSpacing = 0.6.sp,
                 )
             }

@@ -872,6 +872,8 @@ fun LobbyModalsHost(state: FraggoUiState, vm: FraggoViewModel) {
         val lvl = state.profile.heroLevels[heroId] ?: 1
         val bonus = FraggoData.getLevelBonus(lvl)
         val upgradeCost = FraggoData.getUpgradeCost(lvl)
+        val cardCost = FraggoData.getCardsNeededForLevel(lvl)
+        val ownedCards = state.lobby.heroCards[heroId] ?: 0
         val skins = FraggoData.HERO_SKINS[heroId] ?: emptyList()
         val unlockedSkins = state.profile.unlockedSkins[heroId] ?: listOf("default")
         val equippedSkin = state.profile.equippedSkins[heroId] ?: "default"
@@ -922,6 +924,13 @@ fun LobbyModalsHost(state: FraggoUiState, vm: FraggoViewModel) {
                         gradient = Brush.verticalGradient(listOf(FragAmber, FragOrangeDeep)),
                         textColor = FragOutline,
                         onClick = { vm.upgradeHero(heroId) },
+                    )
+                    Text(
+                        text = "CARDS: $ownedCards / $cardCost",
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp,
+                        color = if (ownedCards >= cardCost) FragLime else Color(0xFF94A3B8),
                     )
                 }
                 // Stats + Abilities + Skins

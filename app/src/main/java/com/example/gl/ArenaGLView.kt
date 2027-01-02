@@ -23,6 +23,7 @@ import com.example.data.Team
 import com.example.game.ArenaEngine
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlinx.coroutines.delay
 import kotlin.math.*
 
 data class GLUnitSnap(
@@ -263,6 +264,7 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
     private var frameIndex = 0
     private var rigsBuiltThisFrame = 0
     private var propsStage = 0
+    private var baseReady = false
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -272,10 +274,16 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
-        shader = FragGLShader()
         heroRigs.clear()
         frameIndex = 0
         propsStage = 0
+        baseReady = false
+    }
+
+    private fun ensureBaseMeshes() {
+        if (baseReady) return
+        baseReady = true
+        shader = FragGLShader()
 
         val hw = FraggoData.ARENA_HALF_W
         val hl = FraggoData.ARENA_HALF_L
@@ -582,6 +590,10 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         GLES20.glClearColor(0.18f, 0.36f, 0.64f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
+        // Frame 1 swaps immediately (<1ms) so SurfaceSyncGroup never times out on software GL.
+        if (frameIndex == 1) return
+        ensureBaseMeshes()
+
         val f = frame ?: return
 
         val isFirst = f.cameraMode == CameraMode.FIRST
@@ -629,6 +641,24 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             timeSec = t,
         )
 
+        // Drive live dynamic muzzle-flash point light from the brightest active firing unit
+        val flashUnit = f.units.maxByOrNull { it.muzzleFlash }
+        if (flashUnit != null && flashUnit.muzzleFlash > 0.12f) {
+            val flx = flashUnit.x + sin(flashUnit.yawRad) * 1.48f
+            val flz = flashUnit.z - cos(flashUnit.yawRad) * 1.48f
+            shader.setFlashLight(
+                x = flx,
+                y = flashUnit.y + 1.50f,
+                z = flz,
+                r = 1.0f,
+                g = 0.74f,
+                b = 0.26f,
+                intensity = flashUnit.muzzleFlash * 2.4f,
+            )
+        } else {
+            shader.setFlashLight(0f, 0f, 0f, intensity = 0f)
+        }
+
         // 0. Atmospheric Vice City Sunset Sky Dome (centered on camera, no depth write)
         GLES20.glDepthMask(false)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
@@ -641,24 +671,33 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glDepthMask(true)
 
-        // 1. Wet-Asphalt Arena Deck (surfaceMode = 1f for puddle sunset reflections!)
+        // 1. Wet-Asphalt Arena Deck (surfaceMode = 1f for puddle sunset reflections + PBR!)
         Matrix.setIdentityM(model, 0)
         matMul(mvp, vp, model)
-        shader.setMaterial(surfaceMode = 1f, gloss = 0.68f, rimR = 1.0f, rimG = 0.46f, rimB = 0.62f, rimStrength = 0.35f)
+        shader.setMaterial(
+            surfaceMode = 1f, gloss = 0.76f, metallic = 0.14f, roughness = 0.56f,
+            rimR = 1.0f, rimG = 0.46f, rimB = 0.62f, rimStrength = 0.36f,
+        )
         shader.setTransform(mvp, model)
         arenaFloor.draw(shader)
 
-        // Frame 1 finishes right after sky + arena floor so SurfaceSyncGroup clears fast
-        if (frameIndex == 1) return
+        // Frame 2 finishes right after sky + arena floor so each startup frame stays ultra-light
+        if (frameIndex <= 2) return
         if (!ensureArenaMeshes()) return
 
         // 2. Modern Coastal Architecture, Barriers & Floodlight Gantries (surfaceMode = 2f)
-        shader.setMaterial(surfaceMode = 2f, gloss = 0.38f, rimR = 1.0f, rimG = 0.50f, rimB = 0.60f, rimStrength = 0.42f)
+        shader.setMaterial(
+            surfaceMode = 2f, gloss = 0.44f, metallic = 0.22f, roughness = 0.62f,
+            rimR = 1.0f, rimG = 0.50f, rimB = 0.60f, rimStrength = 0.44f,
+        )
         arenaProps.draw(shader)
         citySkyline.draw(shader)
 
         // 3. Coastal Palm Trees catching warm sunset rim light
-        shader.setMaterial(surfaceMode = 0f, gloss = 0.25f, rimR = 1.0f, rimG = 0.62f, rimB = 0.38f, rimStrength = 0.48f)
+        shader.setMaterial(
+            surfaceMode = 0f, gloss = 0.24f, metallic = 0.04f, roughness = 0.74f,
+            rimR = 1.0f, rimG = 0.62f, rimB = 0.38f, rimStrength = 0.50f,
+        )
         palmTrees.draw(shader)
 
         // 4. Floating Sunset Neon Stadium Halo
@@ -739,15 +778,26 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
                 rimStrength = 0.56f,
             )
 
-            if (u.muzzleFlash > 0.15f) {
-                val mx = u.x + sin(u.yawRad) * 1.48f
-                val mz = u.z - cos(u.yawRad) * 1.48f
+            if (u.muzzleFlash > 0.12f) {
+                val mx = u.x + sin(u.yawRad) * 1.50f
+                val mz = u.z - cos(u.yawRad) * 1.50f
+                val s = u.muzzleFlash * 1.08f
+                val yawDeg = 180f - (u.yawRad * 180f / PI.toFloat())
+                // Outer fiery gold starburst flash
                 Matrix.setIdentityM(model, 0)
                 Matrix.translateM(model, 0, mx, u.y + 1.50f, mz)
-                val s = u.muzzleFlash * 0.95f
-                Matrix.scaleM(model, 0, s, s, s)
+                Matrix.rotateM(model, 0, yawDeg, 0f, 1f, 0f)
+                Matrix.scaleM(model, 0, s * 1.15f, s * 1.15f, s * 2.1f)
                 matMul(mvp, vp, model)
-                shader.setMaterial(tintR = 1f, tintG = 0.85f, tintB = 0.22f, tintStrength = 1f, surfaceMode = 4f)
+                shader.setMaterial(tintR = 1f, tintG = 0.58f, tintB = 0.14f, tintStrength = 1f, alpha = 0.85f, surfaceMode = 4f)
+                shader.setTransform(mvp, model)
+                orbMesh.draw(shader)
+                // Inner incandescent white-hot muzzle core
+                Matrix.setIdentityM(model, 0)
+                Matrix.translateM(model, 0, mx, u.y + 1.50f, mz)
+                Matrix.scaleM(model, 0, s * 0.55f, s * 0.55f, s * 0.55f)
+                matMul(mvp, vp, model)
+                shader.setMaterial(tintR = 1f, tintG = 0.98f, tintB = 0.82f, tintStrength = 1f, alpha = 1f, surfaceMode = 4f)
                 shader.setTransform(mvp, model)
                 orbMesh.draw(shader)
             }
@@ -785,13 +835,24 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
             val r = ((tr.colorHex shr 16) and 0xFF) / 255f
             val g = ((tr.colorHex shr 8) and 0xFF) / 255f
             val b = (tr.colorHex and 0xFF) / 255f
+            // Outer energy sheath
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, tr.x1, 1.48f, tr.z1)
             Matrix.rotateM(model, 0, angDeg, 0f, 1f, 0f)
-            val th = (tr.width * 0.28f).coerceIn(0.45f, 1.9f) * tr.alpha
+            val th = (tr.width * 0.34f).coerceIn(0.55f, 2.2f) * tr.alpha
             Matrix.scaleM(model, 0, th, th, len)
             matMul(mvp, vp, model)
-            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 0.95f, alpha = tr.alpha, surfaceMode = 4f)
+            shader.setMaterial(tintR = r, tintG = g, tintB = b, tintStrength = 0.96f, alpha = tr.alpha * 0.72f, surfaceMode = 4f)
+            shader.setTransform(mvp, model)
+            beamMesh.draw(shader)
+            // Hot inner tracer core
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, tr.x1, 1.48f, tr.z1)
+            Matrix.rotateM(model, 0, angDeg, 0f, 1f, 0f)
+            val thCore = th * 0.38f
+            Matrix.scaleM(model, 0, thCore, thCore, len)
+            matMul(mvp, vp, model)
+            shader.setMaterial(tintR = 1f, tintG = 0.98f, tintB = 0.90f, tintStrength = 1f, alpha = tr.alpha, surfaceMode = 4f)
             shader.setTransform(mvp, model)
             beamMesh.draw(shader)
         }
@@ -853,7 +914,10 @@ class ArenaGLRenderer : GLSurfaceView.Renderer {
                 -0.55f + f.shotKick * 0.14f,
             )
             Matrix.rotateM(model, 0, f.shotKick * 12f, 1f, 0f, 0f)
-            shader.setMaterial(tintR = hr, tintG = hg, tintB = hb, tintStrength = 0.22f, surfaceMode = 0f, gloss = 0.65f)
+            shader.setMaterial(
+                tintR = hr, tintG = hg, tintB = hb, tintStrength = 0.22f,
+                surfaceMode = 0f, gloss = 0.80f, metallic = 0.78f, roughness = 0.24f,
+            )
             matMul(mvp, proj, model)
             shader.setTransform(mvp, model)
             fpGunMesh.draw(shader)
@@ -869,6 +933,8 @@ fun ArenaGLView(
     var mountGL by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         withFrameNanos { }
+        withFrameNanos { }
+        delay(180L)
         mountGL = true
     }
 

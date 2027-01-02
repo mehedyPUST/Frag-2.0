@@ -114,6 +114,11 @@ class FragGLShader {
     val uSurfaceMode: Int
     val uTime: Int
     val uGloss: Int
+    val uMetallic: Int
+    val uRoughness: Int
+    val uFlashLightPos: Int
+    val uFlashLightColor: Int
+    val uFlashLightIntensity: Int
 
     init {
         val vs = compile(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
@@ -150,6 +155,11 @@ class FragGLShader {
         uSurfaceMode = GLES20.glGetUniformLocation(programId, "uSurfaceMode")
         uTime = GLES20.glGetUniformLocation(programId, "uTime")
         uGloss = GLES20.glGetUniformLocation(programId, "uGloss")
+        uMetallic = GLES20.glGetUniformLocation(programId, "uMetallic")
+        uRoughness = GLES20.glGetUniformLocation(programId, "uRoughness")
+        uFlashLightPos = GLES20.glGetUniformLocation(programId, "uFlashLightPos")
+        uFlashLightColor = GLES20.glGetUniformLocation(programId, "uFlashLightColor")
+        uFlashLightIntensity = GLES20.glGetUniformLocation(programId, "uFlashLightIntensity")
     }
 
     fun use() {
@@ -174,6 +184,8 @@ class FragGLShader {
         rimStrength: Float = 0.42f,
         surfaceMode: Float = 0f,
         gloss: Float = 0.34f,
+        metallic: Float = 0.18f,
+        roughness: Float = 0.42f,
     ) {
         GLES20.glUniform1f(uFlash, flash)
         GLES20.glUniform3f(uTint, tintR, tintG, tintB)
@@ -183,6 +195,22 @@ class FragGLShader {
         GLES20.glUniform1f(uRimStrength, rimStrength)
         GLES20.glUniform1f(uSurfaceMode, surfaceMode)
         GLES20.glUniform1f(uGloss, gloss)
+        GLES20.glUniform1f(uMetallic, metallic.coerceIn(0f, 1f))
+        GLES20.glUniform1f(uRoughness, roughness.coerceIn(0.06f, 1f))
+    }
+
+    fun setFlashLight(
+        x: Float,
+        y: Float,
+        z: Float,
+        r: Float = 1.0f,
+        g: Float = 0.72f,
+        b: Float = 0.28f,
+        intensity: Float = 0f,
+    ) {
+        GLES20.glUniform3f(uFlashLightPos, x, y, z)
+        GLES20.glUniform3f(uFlashLightColor, r, g, b)
+        GLES20.glUniform1f(uFlashLightIntensity, intensity.coerceAtLeast(0f))
     }
 
     fun setScene(
@@ -255,10 +283,17 @@ class FragGLShader {
             uniform float uSurfaceMode;
             uniform float uTime;
             uniform float uGloss;
+            uniform float uMetallic;
+            uniform float uRoughness;
+            uniform vec3 uFlashLightPos;
+            uniform vec3 uFlashLightColor;
+            uniform float uFlashLightIntensity;
             varying vec3 vWorldPos;
             varying vec3 vNormal;
             varying vec3 vColor;
             varying float vEmissive;
+
+            const float PI = 3.14159265;
 
             float hash21(vec2 p) {
                 p = fract(p * vec2(123.34, 456.21));
@@ -275,6 +310,23 @@ class FragGLShader {
                 float c = hash21(i + vec2(0.0, 1.0));
                 float d = hash21(i + vec2(1.0, 1.0));
                 return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+            }
+
+            float distributionGGX(float ndh, float rough) {
+                float a = rough * rough;
+                float a2 = a * a;
+                float denom = (ndh * ndh * (a2 - 1.0) + 1.0);
+                return a2 / max(PI * denom * denom, 0.0001);
+            }
+
+            float geometrySchlickGGX(float ndv, float rough) {
+                float r = rough + 1.0;
+                float k = (r * r) / 8.0;
+                return ndv / max(ndv * (1.0 - k) + k, 0.0001);
+            }
+
+            vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+                return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
             }
 
             vec3 acesToneMap(vec3 x) {
@@ -372,67 +424,74 @@ class FragGLShader {
                     baseCol *= (0.90 + grain * 0.16) * (1.0 - seam * 0.20);
                 }
 
-                // Convert slightly toward linear for richer cinematic shading
-                vec3 linBase = pow(max(baseCol, vec3(0.001)), vec3(1.12));
+                // Convert toward linear space for accurate PBR energy conservation
+                vec3 albedo = pow(max(baseCol, vec3(0.001)), vec3(1.18));
+                float rough = clamp(uRoughness - wetMask * 0.34, 0.08, 0.96);
+                float metal = clamp(uMetallic, 0.0, 1.0);
+                vec3 F0 = mix(vec3(0.04 + uGloss * 0.03), albedo, metal);
 
-                // Hemisphere ambient: cool tropical teal/violet sky + warm sunlit pavement bounce
+                float ndv = clamp(dot(n, v), 0.001, 0.9999);
+                float ndl = max(dot(n, sunDir), 0.0);
+                float ndlWrap = clamp((dot(n, sunDir) + 0.16) / 1.16, 0.0, 1.0);
+                float ndh = max(dot(n, hVec), 0.001);
+                float hdv = clamp(dot(hVec, v), 0.0, 1.0);
+
+                // Cook-Torrance GGX sun key BRDF
+                float D = distributionGGX(ndh, rough);
+                float G = geometrySchlickGGX(ndv, rough) * geometrySchlickGGX(max(ndl, 0.001), rough);
+                vec3 F = fresnelSchlick(hdv, F0);
+                vec3 specularKey = (D * G * F) / max(4.0 * ndv * max(ndl, 0.05), 0.001);
+                vec3 kD = (vec3(1.0) - F) * (1.0 - metal * 0.78);
+                vec3 sunRadiance = vec3(1.00, 0.84, 0.62) * 1.38;
+                vec3 directKey = (kD * albedo / PI + specularKey * (0.45 + uGloss * 0.55)) * sunRadiance * ndlWrap * (1.0 - vEmissive * 0.75);
+
+                // Cool opposite skylight fill for crisp three-quarter character modeling
+                vec3 fillDir = normalize(vec3(-sunDir.x * 0.82, 0.36, -sunDir.z));
+                float fillNdl = max(dot(n, fillDir), 0.0);
+                vec3 fillLight = albedo * vec3(0.24, 0.62, 0.96) * (0.44 * fillNdl);
+
+                // Hemisphere IBL ambient + soft ground contact AO
                 float hemi = n.y * 0.5 + 0.5;
-                vec3 skyBounce = vec3(0.32, 0.40, 0.62);
-                vec3 groundBounce = vec3(0.24, 0.14, 0.26);
-                vec3 ambient = mix(groundBounce, skyBounce, hemi) * 1.15;
+                vec3 skyBounce = vec3(0.38, 0.48, 0.72);
+                vec3 groundBounce = vec3(0.26, 0.16, 0.28);
+                float ao = mix(0.62, 1.0, smoothstep(0.0, 0.72, vWorldPos.y));
+                vec3 ambient = albedo * mix(groundBounce, skyBounce, hemi) * (0.98 * ao);
 
-                // Ground contact AO keeps heroes & structures solidly planted
-                float ao = mix(0.68, 1.0, smoothstep(0.0, 0.65, vWorldPos.y));
-                ambient *= ao;
+                // Specular IBL reflection approximation on armor, weapons & wet asphalt
+                vec3 rDir = reflect(-v, n);
+                float rH = clamp(rDir.y, 0.0, 1.0);
+                vec3 envSky = mix(vec3(1.00, 0.60, 0.40), vec3(0.76, 0.28, 0.58), smoothstep(0.0, 0.26, rH));
+                envSky = mix(envSky, vec3(0.16, 0.26, 0.54), smoothstep(0.24, 0.78, rH));
+                float rSun = pow(max(dot(rDir, sunDir), 0.0001), mix(8.0, 32.0, 1.0 - rough));
+                envSky += vec3(1.0, 0.84, 0.56) * rSun * 0.95;
+                vec3 fresEnv = fresnelSchlick(ndv, F0);
+                vec3 iblSpec = envSky * fresEnv * ((1.0 - rough) * 0.58 + wetMask * 0.68) * (1.0 - vEmissive * 0.85);
 
-                // Wrapped golden-hour sun key light (warmer & more cinematic!)
-                float ndlRaw = dot(n, sunDir);
-                float ndlWrap = clamp((ndlRaw + 0.18) / 1.18, 0.0, 1.0);
-                vec3 keyCol = vec3(1.00, 0.80, 0.58) * 1.12;
-
-                // Opposite cool teal/cyan fill light for crisp 3D form reading
-                vec3 fillDir = normalize(vec3(-sunDir.x * 0.8, 0.35, -sunDir.z));
-                float fill = max(dot(n, fillDir), 0.0);
-                vec3 fillCol = vec3(0.24, 0.62, 0.92) * 0.38;
-
-                // Back/horizon pink sunset neon bounce
-                vec3 backDir = normalize(vec3(0.15, 0.22, -0.95));
-                float backLight = max(dot(n, backDir), 0.0);
-                vec3 backCol = uRimColor * (0.28 * uRimStrength);
-
-                // Dual-lobe specular highlight (soft coat + crisp sun glint)
-                float ndh = max(dot(n, hVec), 0.0001);
-                float specBroad = pow(ndh, mix(14.0, 32.0, roughnessBoost)) * (0.14 + wetMask * 0.30);
-                float specTight = pow(ndh, mix(46.0, 128.0, clamp(uGloss + roughnessBoost, 0.0, 1.0))) * (0.26 + uGloss * 0.42 + wetMask * 0.65);
-                vec3 specCol = vec3(1.00, 0.86, 0.66) * (specBroad + specTight) * (1.0 - vEmissive * 0.85);
-
-                // Grazing Fresnel sunset rim highlight (gives GTA VI / UE5 edge separation)
-                float ndv = clamp(dot(n, v), 0.0, 0.9999);
-                float fres = pow(max(1.0 - ndv, 0.0001), 3.0);
-                vec3 rim = uRimColor * fres * (uRimStrength + wetMask * 0.45) * (1.0 - vEmissive * 0.6);
-
-                // Wet-puddle fake sky reflection (mirrors the pink-gold sunset & twilight sky)
-                vec3 puddleRefl = vec3(0.0);
-                if (wetMask > 0.01) {
-                    vec3 rDir = reflect(-v, n);
-                    float rH = clamp(rDir.y, 0.0, 1.0);
-                    vec3 rSky = mix(vec3(1.00, 0.56, 0.38), vec3(0.76, 0.24, 0.54), smoothstep(0.0, 0.25, rH));
-                    rSky = mix(rSky, vec3(0.14, 0.20, 0.45), smoothstep(0.22, 0.72, rH));
-                    float rSun = pow(max(dot(rDir, sunDir), 0.0001), 18.0);
-                    rSky += vec3(1.0, 0.82, 0.52) * rSun * 1.1;
-                    puddleRefl = rSky * wetMask * (0.18 + 0.52 * fres);
+                // Dynamic muzzle-flash point light illuminating weapons, armor, and nearby cover
+                vec3 flashLight = vec3(0.0);
+                if (uFlashLightIntensity > 0.001) {
+                    vec3 flVec = uFlashLightPos - vWorldPos;
+                    float flDist2 = dot(flVec, flVec) + 1.2;
+                    vec3 flDir = flVec * inversesqrt(flDist2);
+                    float flNdl = max(dot(n, flDir), 0.0);
+                    float atten = uFlashLightIntensity / flDist2;
+                    flashLight = (albedo * 0.85 + fresEnv * 0.65) * uFlashLightColor * (flNdl * atten * 4.5);
                 }
 
-                vec3 lit = linBase * (ambient + keyCol * ndlWrap + fillCol * fill + backCol * backLight) + specCol + rim + puddleRefl;
+                // Grazing Fresnel silhouette rim (premium mobile shooter character pop)
+                float fres = pow(max(1.0 - ndv, 0.0001), 3.0);
+                vec3 rim = uRimColor * fres * (uRimStrength + wetMask * 0.42) * (1.0 - vEmissive * 0.6);
 
-                // Emissive neon / visor / window glow boost
-                vec3 emiCol = baseCol * (1.35 + vEmissive * 0.35);
+                vec3 lit = ambient + directKey + fillLight + iblSpec + flashLight + rim;
+
+                // Emissive neon / visor / optic boost
+                vec3 emiCol = baseCol * (1.38 + vEmissive * 0.42);
                 vec3 col = mix(lit, emiCol, vEmissive);
 
-                // ACES filmic tone mapping for crisp cinematic dynamic range
-                col = acesToneMap(col * 1.02);
+                // ACES filmic tone mapping & slight gamma polish
+                col = acesToneMap(col * 1.08);
 
-                // Damage / muzzle white hit flash
+                // Damage / hit white flash
                 col = mix(col, vec3(1.0, 0.98, 0.95), clamp(uFlash, 0.0, 1.0));
 
                 // Exponential sunset haze distance fog

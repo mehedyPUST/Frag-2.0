@@ -255,7 +255,7 @@ class FraggoRepository(context: Context) {
         val slots = (0..3).map { i -> loaded.chestSlots.getOrNull(i) }
         return loaded.copy(
             battleDeck = cleanedDeck.take(4),
-            selectedHeroId = if (loaded.selectedHeroId in validIds) loaded.selectedHeroId else "longshot",
+            selectedHeroId = if (loaded.selectedHeroId in validIds) loaded.selectedHeroId else "luna",
             chestSlots = slots,
             heroCards = FraggoData.defaultHeroCards() + loaded.heroCards,
             playerName = loaded.playerName.trim().ifEmpty { "Pilot" },

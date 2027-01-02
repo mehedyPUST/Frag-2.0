@@ -69,22 +69,39 @@ class HeroGLRig(
             gloss = 0.42f,
         )
 
-        val isIdle = walkAmp < 0.22f
-        val breath = sin(animTime * 2.1f) * 0.012f
-        val bobWalk = if (isIdle) 0f else abs(sin(animTime * 7.6f)) * 0.045f * walkAmp
-        val stride = sin(animTime * 7.6f) * 28f * walkAmp
+        val isAirborne = worldY > 0.25f
+        val isIdle = walkAmp < 0.22f && !isAirborne
+        val isRunning = walkAmp > 0.65f && !isAirborne
+        val strideFreq = if (isRunning) 9.8f else 7.4f
+        val breath = sin(animTime * 2.15f) * 0.013f
+        val bobWalk = if (isIdle || isAirborne) 0f else abs(sin(animTime * strideFreq)) * (if (isRunning) 0.068f else 0.042f) * walkAmp
+        val stride = if (isAirborne) 20f else sin(animTime * strideFreq) * (if (isRunning) 38f else 26f) * walkAmp
         val sway = sin(animTime * 2.2f) * 2.4f
-        val headLook = sin(animTime * 0.85f) * 7.0f
-        val headTilt = sin(animTime * 0.55f) * 2.2f
-        val torsoTwist = if (isIdle) -7f + sin(animTime * 0.85f) * 2.2f else sin(animTime * 7.6f) * 6.5f * walkAmp
-        val torsoLean = if (isIdle) 1.5f else 7.5f * walkAmp
+        val headLook = if (recoil > 0.12f) 0f else sin(animTime * 0.85f) * 6.5f
+        val headTilt = sin(animTime * 0.55f) * 2.0f
+        val torsoTwist = when {
+            recoil > 0.12f -> -11f
+            isIdle -> -6f + sin(animTime * 0.85f) * 2.2f
+            else -> sin(animTime * strideFreq) * (if (isRunning) 9.0f else 6.0f) * walkAmp
+        }
+        val torsoLean = when {
+            isAirborne -> 14f
+            isRunning -> 12.5f
+            isIdle -> 1.5f
+            else -> 7.0f * walkAmp
+        } - recoil * 6.5f
 
         Matrix.setIdentityM(tmpRoot, 0)
         Matrix.translateM(tmpRoot, 0, worldX, worldY + bobWalk, worldZ)
         Matrix.rotateM(tmpRoot, 0, yawDeg, 0f, 1f, 0f)
         Matrix.scaleM(tmpRoot, 0, scale, scale, scale)
 
-        // Athletic Torso & Jacket/Armor
+        // Athletic Torso & Armored Jacket (semi-metallic PBR response)
+        shader.setMaterial(
+            flash = flash, tintR = tR, tintG = tG, tintB = tB, tintStrength = tStr, alpha = alpha,
+            rimR = rimR, rimG = rimG, rimB = rimB, rimStrength = rimStrength,
+            surfaceMode = 0f, gloss = 0.52f, metallic = 0.36f, roughness = 0.36f,
+        )
         System.arraycopy(tmpRoot, 0, tmpPart, 0, 16)
         Matrix.translateM(tmpPart, 0, 0f, breath, 0f)
         Matrix.rotateM(tmpPart, 0, torsoTwist, 0f, 1f, 0f)
@@ -93,16 +110,26 @@ class HeroGLRig(
         shader.setTransform(tmpMvp, tmpPart)
         body.draw(shader)
 
-        // Sculpted Head & Headgear
+        // Sculpted Head & Face (softer matte-satin skin PBR)
+        shader.setMaterial(
+            flash = flash, tintR = tR, tintG = tG, tintB = tB, tintStrength = tStr, alpha = alpha,
+            rimR = rimR, rimG = rimG, rimB = rimB, rimStrength = rimStrength * 0.85f,
+            surfaceMode = 0f, gloss = 0.28f, metallic = 0.08f, roughness = 0.56f,
+        )
         System.arraycopy(tmpRoot, 0, tmpPart, 0, 16)
         Matrix.translateM(tmpPart, 0, 0f, neckY + breath * 1.15f, if (isIdle) 0.01f else 0.03f)
-        Matrix.rotateM(tmpPart, 0, headLook + (if (isIdle) 6f else 0f), 0f, 1f, 0f)
-        Matrix.rotateM(tmpPart, 0, headTilt, 0f, 0f, 1f)
+        Matrix.rotateM(tmpPart, 0, headLook + (if (isIdle) 5f else 0f), 0f, 1f, 0f)
+        Matrix.rotateM(tmpPart, 0, headTilt + recoil * 3.5f, 0f, 0f, 1f)
         matMul(tmpMvp, vpMatrix, tmpPart)
         shader.setTransform(tmpMvp, tmpPart)
         head.draw(shader)
 
-        // Left Leg (planted or striding)
+        // Legs (tactical fabric + glossy armored knee pads/boots)
+        shader.setMaterial(
+            flash = flash, tintR = tR, tintG = tG, tintB = tB, tintStrength = tStr, alpha = alpha,
+            rimR = rimR, rimG = rimG, rimB = rimB, rimStrength = rimStrength * 0.78f,
+            surfaceMode = 0f, gloss = 0.36f, metallic = 0.16f, roughness = 0.52f,
+        )
         System.arraycopy(tmpRoot, 0, tmpPart, 0, 16)
         Matrix.translateM(tmpPart, 0, -hipOffsetX, hipY, if (isIdle) 0.05f else 0f)
         Matrix.rotateM(tmpPart, 0, if (isIdle) -4f else stride, 1f, 0f, 0f)
@@ -111,28 +138,33 @@ class HeroGLRig(
         shader.setTransform(tmpMvp, tmpPart)
         leftLeg.draw(shader)
 
-        // Right Leg (grounded support leg)
         System.arraycopy(tmpRoot, 0, tmpPart, 0, 16)
         Matrix.translateM(tmpPart, 0, hipOffsetX, hipY, if (isIdle) -0.04f else 0f)
-        Matrix.rotateM(tmpPart, 0, if (isIdle) 3f else -stride, 1f, 0f, 0f)
+        Matrix.rotateM(tmpPart, 0, if (isIdle) 3f else if (isAirborne) -14f else -stride, 1f, 0f, 0f)
         Matrix.rotateM(tmpPart, 0, if (isIdle) 6f else 0f, 0f, 1f, 0f)
         matMul(tmpMvp, vpMatrix, tmpPart)
         shader.setTransform(tmpMvp, tmpPart)
         rightLeg.draw(shader)
 
-        // Left Arm (bent heroic posture / counter-swing)
+        // Left Arm (bent heroic posture / sprint counter-swing)
         System.arraycopy(tmpRoot, 0, tmpPart, 0, 16)
         Matrix.translateM(tmpPart, 0, -shoulderOffsetX, shoulderY + breath, 0.01f)
-        Matrix.rotateM(tmpPart, 0, -stride * 0.55f + sway * 0.7f, 1f, 0f, 0f)
+        Matrix.rotateM(tmpPart, 0, if (isAirborne) -24f else -stride * 0.62f + sway * 0.7f, 1f, 0f, 0f)
         Matrix.rotateM(tmpPart, 0, 7f, 0f, 0f, 1f)
         matMul(tmpMvp, vpMatrix, tmpPart)
         shader.setTransform(tmpMvp, tmpPart)
         leftArm.draw(shader)
 
-        // Right Arm + Detailed Weapon (tactical shoulder stance + crisp recoil kick)
+        // Right Arm + Weapon (high-metallic specular PBR response + crisp kick)
+        shader.setMaterial(
+            flash = (flash + recoil * 0.22f).coerceIn(0f, 1f),
+            tintR = tR, tintG = tG, tintB = tB, tintStrength = tStr, alpha = alpha,
+            rimR = rimR, rimG = rimG, rimB = rimB, rimStrength = rimStrength * 1.15f,
+            surfaceMode = 0f, gloss = 0.76f, metallic = 0.68f, roughness = 0.26f,
+        )
         System.arraycopy(tmpRoot, 0, tmpPart, 0, 16)
-        Matrix.translateM(tmpPart, 0, shoulderOffsetX, shoulderY + breath, -recoil * 0.09f)
-        Matrix.rotateM(tmpPart, 0, -recoil * 9f + sway * 0.3f, 1f, 0f, 0f)
+        Matrix.translateM(tmpPart, 0, shoulderOffsetX, shoulderY + breath, -recoil * 0.11f)
+        Matrix.rotateM(tmpPart, 0, -recoil * 11f + sway * 0.3f, 1f, 0f, 0f)
         Matrix.rotateM(tmpPart, 0, -4f, 0f, 0f, 1f)
         matMul(tmpMvp, vpMatrix, tmpPart)
         shader.setTransform(tmpMvp, tmpPart)

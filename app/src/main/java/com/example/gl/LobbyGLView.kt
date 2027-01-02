@@ -23,6 +23,7 @@ import com.example.data.FraggoData
 import com.example.data.PlayerProfile
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -67,7 +68,11 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
-        shader = FragGLShader()
+        // Clear cached GPU handles only — defer shader compile & mesh creation past Frame 1
+        // so SurfaceSyncGroup receives its first buffer transaction immediately (<1ms).
+        shader = null
+        skyDome = null
+        stageFloor = null
         heroRigs.clear()
         pedestalMain = null
         pedestalSide = null
@@ -77,74 +82,122 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         moteSphere = null
         contactShadow = null
         frameIndex = 0
+    }
 
-        // Fast minimal Frame-1 geometry so SurfaceSyncGroup finishes immediately
-        val skyB = GLMeshBuilder()
-        skyB.addSkyDome(radius = 52f, stacks = 10, slices = 20)
-        skyDome = skyB.build()
-
-        val floorB = GLMeshBuilder()
-        floorB.addCylinder(0f, -0.10f, 0f, 14f, 14f, 0.20f, 0x1E3258L, segments = 36)
-        for (i in 0 until 8) {
-            val a = i * (PI.toFloat() / 4f)
-            floorB.addBox(0f, 0.008f, 0f, 22f, 0.012f, 0.06f, 0xFF6B8BL, emissive = 0.78f, rotY = a)
+    private fun ensureBaseMeshes() {
+        if (shader == null) {
+            shader = FragGLShader()
         }
-        floorB.addTorusRing(0f, 0.025f, 0f, 5.2f, 0.045f, 0xFFD426L, majorSegs = 40, minorSegs = 6, emissive = 0.96f)
-        floorB.addTorusRing(0f, 0.025f, 0f, 8.8f, 0.048f, 0x22E5F6L, majorSegs = 40, minorSegs = 6, emissive = 0.90f)
-        stageFloor = floorB.build()
+        if (skyDome == null) {
+            val skyB = GLMeshBuilder()
+            skyB.addSkyDome(radius = 52f, stacks = 10, slices = 20)
+            skyDome = skyB.build()
+        }
+        if (stageFloor == null) {
+            val floorB = GLMeshBuilder()
+            // Sunlit weathered coastal concrete plaza
+            floorB.addCylinder(0f, -0.10f, 0f, 18f, 18f, 0.20f, 0x7A7E86L, segments = 44)
+            // Subtle expansion joint rings on concrete plaza
+            floorB.addTorusRing(0f, 0.008f, 0f, 10.6f, 0.025f, 0x5B606BL, majorSegs = 44, minorSegs = 4)
+            // Giant sweeping outer cyan glowing squad arena circle (matches reference!)
+            floorB.addTorusRing(0f, 0.020f, -0.75f, 5.85f, 0.042f, 0x4FE7FFL, majorSegs = 56, minorSegs = 6, emissive = 0.98f)
+            floorB.addTorusRing(0f, 0.012f, -0.75f, 5.95f, 0.095f, 0x0EA5E9L, majorSegs = 48, minorSegs = 4, emissive = 0.55f)
+            stageFloor = floorB.build()
+        }
     }
 
     private fun ensureSceneMeshes() {
         if (pedestalMain == null) {
+            // Sleek light-concrete center hero pedestal with bright double glowing cyan rings
             val pmB = GLMeshBuilder()
-            pmB.addCylinder(0f, 0.06f, 0f, 1.62f, 1.78f, 0.12f, 0x182A52L, segments = 28)
-            pmB.addCylinder(0f, 0.17f, 0f, 1.42f, 1.54f, 0.10f, 0x28406EL, segments = 28)
-            pmB.addTorusRing(0f, 0.22f, 0f, 1.40f, 0.050f, 0xFFD426L, majorSegs = 32, minorSegs = 6, emissive = 0.98f)
-            pmB.addTorusRing(0f, 0.03f, 0f, 1.78f, 0.040f, 0xFF5C8AL, majorSegs = 32, minorSegs = 6, emissive = 0.94f)
+            pmB.addCylinder(0f, 0.05f, 0f, 1.72f, 1.88f, 0.10f, 0x6D7480L, segments = 36)
+            pmB.addCylinder(0f, 0.13f, 0f, 1.46f, 1.60f, 0.08f, 0x9CA3AFL, segments = 36)
+            // Outer & inner glowing cyan rings
+            pmB.addTorusRing(0f, 0.095f, 0f, 1.78f, 0.042f, 0x67E8F9L, majorSegs = 44, minorSegs = 6, emissive = 1.0f)
+            pmB.addTorusRing(0f, 0.175f, 0f, 1.48f, 0.036f, 0xA5F3FCL, majorSegs = 40, minorSegs = 6, emissive = 1.0f)
             pedestalMain = pmB.build()
 
+            // Flanking teammate pedestals — matching low concrete discs with double cyan halo
             val psB = GLMeshBuilder()
-            psB.addCylinder(0f, 0.08f, 0f, 0.96f, 1.12f, 0.16f, 0x1E335EL, segments = 22)
-            psB.addTorusRing(0f, 0.16f, 0f, 0.96f, 0.040f, 0x22E5F6L, majorSegs = 24, minorSegs = 6, emissive = 0.94f)
+            psB.addCylinder(0f, 0.045f, 0f, 1.06f, 1.18f, 0.09f, 0x6F7785L, segments = 28)
+            psB.addCylinder(0f, 0.10f, 0f, 0.88f, 0.98f, 0.06f, 0x9AA1AEL, segments = 28)
+            psB.addTorusRing(0f, 0.09f, 0f, 1.10f, 0.034f, 0x4FE7FFL, majorSegs = 32, minorSegs = 6, emissive = 0.98f)
+            psB.addTorusRing(0f, 0.13f, 0f, 0.92f, 0.024f, 0xA5F3FCL, majorSegs = 28, minorSegs = 5, emissive = 0.94f)
             pedestalSide = psB.build()
 
             val hB = GLMeshBuilder()
-            hB.addTorusRing(0f, 0f, 0f, 1.58f, 0.026f, 0x22D3EEL, majorSegs = 32, minorSegs = 6, emissive = 0.95f)
+            hB.addTorusRing(0f, 0f, 0f, 1.56f, 0.020f, 0x67E8F9L, majorSegs = 36, minorSegs = 6, emissive = 0.92f)
             haloRing = hB.build()
 
             val csB = GLMeshBuilder()
-            csB.addCylinder(0f, 0.008f, 0f, 0.82f, 0.82f, 0.015f, 0x0A0514L, segments = 16)
+            csB.addCylinder(0f, 0.008f, 0f, 0.78f, 0.78f, 0.015f, 0x1A1E28L, segments = 16)
             contactShadow = csB.build()
             return
         }
         if (backdropCity == null) {
             val archB = GLMeshBuilder()
-            val towerSpecs = listOf(
-                Triple(-14f, -18f, 14f), Triple(-9.5f, -20f, 20f), Triple(-5f, -22f, 16f),
-                Triple(0f, -24f, 24f), Triple(5.5f, -21f, 18f), Triple(10f, -19f, 22f),
-                Triple(14.5f, -17f, 15f),
+            // Distant sunlit ocean strip behind the beachfront plaza
+            archB.addBox(0f, -0.15f, -34f, 96f, 0.25f, 24f, 0x5A8AB5L)
+            // Concrete boardwalk curb & low planters separating plaza from beachfront buildings
+            archB.addBox(0f, 0.22f, -10.2f, 44f, 0.44f, 1.1f, 0xBEB4A8L)
+            archB.addBox(0f, 0.12f, -11.4f, 44f, 0.24f, 1.6f, 0x9E958CL)
+
+            // Modern white/cream beachfront condo towers with dark glass strips & balconies
+            val condos = listOf(
+                // Left foreground condo block
+                Triple(-9.6f, -16.8f, 14.5f),
+                // Center distant high-rise tower (framing center sky gap)
+                Triple(-0.8f, -29.0f, 22.0f),
+                // Right foreground condo block
+                Triple(7.8f, -17.2f, 15.0f),
+                // Far flank condos
+                Triple(-16.5f, -19.5f, 13.0f),
+                Triple(15.2f, -19.2f, 12.5f),
             )
-            towerSpecs.forEachIndexed { i, (tx, tz, th) ->
-                val tw = 3.2f + (i % 3) * 0.7f
-                val bCol = if (i % 2 == 0) 0x1E223AL else 0x261E3CL
-                val glow = when (i % 3) { 0 -> 0xFB7185L; 1 -> 0x38BDF8L; else -> 0xFDBA74L }
-                archB.addBox(tx, th * 0.5f - 2f, tz, tw, th, tw * 0.8f, bCol)
-                archB.addBox(tx, th - 1.7f, tz, tw + 0.18f, 0.35f, tw * 0.8f + 0.18f, glow, emissive = 0.95f)
-                var wy = 2.0f
-                while (wy < th - 3.5f) {
-                    archB.addBox(tx, wy, tz, tw + 0.10f, 0.22f, tw * 0.8f + 0.10f, if (wy.toInt() % 2 == 0) 0xFDE68AL else glow, emissive = 0.85f)
-                    wy += 3.2f
+            condos.forEachIndexed { i, (tx, tz, th) ->
+                val tw = when (i) {
+                    1 -> 4.6f
+                    0, 2 -> 8.2f
+                    else -> 6.0f
+                }
+                val td = if (i == 1) 4.2f else 5.2f
+                val wallCol = if (i % 2 == 0) 0xD9D0C7L else 0xCFC8C1L
+                val trimCol = 0xE8E1D9L
+                val glassCol = 0x3D4C5CL
+                // Main stucco facade
+                archB.addBox(tx, th * 0.5f, tz, tw, th, td, wallCol)
+                // Ground-floor coastal lobby recess
+                archB.addBox(tx, 1.35f, tz + td * 0.5f + 0.02f, tw * 0.88f, 2.5f, 0.18f, 0x2F3744L)
+                // Horizontal balcony floors + glass curtain bands
+                var wy = 3.2f
+                while (wy < th - 1.2f) {
+                    archB.addBox(tx, wy, tz + td * 0.5f + 0.12f, tw + 0.25f, 0.28f, 0.42f, trimCol)
+                    archB.addBox(tx, wy - 0.95f, tz + td * 0.5f + 0.03f, tw * 0.90f, 1.45f, 0.10f, glassCol)
+                    wy += 2.3f
+                }
+                // Warm pink beachfront awning glow on left condo ground floor
+                if (i == 0) {
+                    archB.addBox(tx + 1.8f, 2.3f, tz + td * 0.5f + 0.35f, 2.4f, 0.22f, 0.45f, 0xFF66B2L, emissive = 0.95f)
+                    archB.addBox(tx + 1.8f, 1.9f, tz + td * 0.5f + 0.25f, 1.2f, 0.45f, 0.14f, 0xFF8CC6L, emissive = 0.88f)
+                }
+                // Soft warm lobby overhang light on right condo
+                if (i == 2) {
+                    archB.addBox(tx - 1.6f, 2.4f, tz + td * 0.5f + 0.32f, 2.8f, 0.20f, 0.40f, 0xFDE68AL, emissive = 0.78f)
                 }
             }
             backdropCity = archB.build()
 
             val pB = GLMeshBuilder()
-            pB.addPalmTree(-7.6f, 0f, -6.5f, height = 7.4f, leanX = 0.9f, leanZ = 0.4f, seed = 1)
-            pB.addPalmTree(7.8f, 0f, -6.2f, height = 7.9f, leanX = -1.0f, leanZ = 0.3f, seed = 2)
+            // Framing tropical coastal palm trees echoing the beachfront avenue
+            pB.addPalmTree(-8.4f, 0f, -8.8f, height = 7.6f, leanX = 0.7f, leanZ = 0.3f, seed = 1)
+            pB.addPalmTree(-4.8f, 0f, -10.8f, height = 6.9f, leanX = 0.5f, leanZ = 0.2f, seed = 3)
+            pB.addPalmTree(3.2f, 0f, -11.2f, height = 7.1f, leanX = -0.4f, leanZ = 0.2f, seed = 4)
+            pB.addPalmTree(7.4f, 0f, -8.6f, height = 8.0f, leanX = -0.9f, leanZ = 0.3f, seed = 2)
+            pB.addPalmTree(11.6f, 0f, -10.4f, height = 6.8f, leanX = -0.6f, leanZ = 0.4f, seed = 5)
             backdropPalms = pB.build()
 
             val mB = GLMeshBuilder()
-            mB.addSphere(0f, 0f, 0f, 0.055f, 0.055f, 0.055f, 0xFDBA74L, stacks = 5, slices = 8, emissive = 1.0f)
+            mB.addSphere(0f, 0f, 0f, 0.042f, 0.042f, 0.042f, 0xFDE68AL, stacks = 5, slices = 8, emissive = 1.0f)
             moteSphere = mB.build()
         }
     }
@@ -167,12 +220,19 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        frameIndex++
+        rigsBuiltThisFrame = 0
+
+        GLES20.glClearColor(0.28f, 0.48f, 0.72f, 1f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        // Frame 1 swaps immediately (<1ms) so SurfaceSyncGroup never times out on software GL.
+        if (frameIndex == 1) return
+
+        ensureBaseMeshes()
         val sh = shader ?: return
         val sky = skyDome ?: return
         val floor = stageFloor ?: return
-
-        frameIndex++
-        rigsBuiltThisFrame = 0
 
         val nowNs = System.nanoTime()
         val dt = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
@@ -188,26 +248,25 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         val accentG = ((hero.accentColor shr 8) and 0xFF) / 255f
         val accentB = (hero.accentColor and 0xFF) / 255f
 
-        GLES20.glClearColor(0.18f, 0.36f, 0.64f, 1f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-
-        val camX = sin(t * 0.22f) * (if (inspectorMode) 0.08f else 0.20f)
-        val camY = if (inspectorMode) 1.34f else 1.58f
-        val camZ = if (inspectorMode) 2.95f else 4.45f
-        val lookY = if (inspectorMode) 0.96f else 0.94f
-        Matrix.setLookAtM(view, 0, camX, camY, camZ, 0f, lookY, 0f, 0f, 1f, 0f)
+        val camX = sin(t * 0.18f) * (if (inspectorMode) 0.08f else 0.14f)
+        val camY = if (inspectorMode) 1.34f else 1.62f
+        val camZ = if (inspectorMode) 2.95f else 5.05f
+        val lookY = if (inspectorMode) 0.96f else 1.02f
+        Matrix.setLookAtM(view, 0, camX, camY, camZ, 0f, lookY, -0.5f, 0f, 1f, 0f)
         matMul(vp, proj, view)
 
         sh.use()
         sh.setScene(
-            fogR = 0.84f, fogG = 0.56f, fogB = 0.62f,
-            fogDensity = 0.018f,
-            lightX = 0.45f, lightY = 0.44f, lightZ = 0.72f,
+            fogR = 0.94f, fogG = 0.72f, fogB = 0.68f,
+            fogDensity = 0.011f,
+            lightX = 0.42f, lightY = 0.46f, lightZ = 0.78f,
             camX = camX, camY = camY, camZ = camZ,
             timeSec = t,
         )
+        // Soft cyan up-glow from the glowing squad ring
+        sh.setFlashLight(0f, 0.7f, 1.3f, r = 0.30f, g = 0.88f, b = 1.0f, intensity = 0.48f)
 
-        // Sunset Sky Dome behind rooftop
+        // Warm sunset beachfront sky dome
         GLES20.glDepthMask(false)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         Matrix.setIdentityM(model, 0)
@@ -219,15 +278,18 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glDepthMask(true)
 
-        // Wet-slate reflective rooftop floor
+        // Weathered sunlit concrete plaza
         Matrix.setIdentityM(model, 0)
         matMul(mvp, vp, model)
-        sh.setMaterial(surfaceMode = 1f, gloss = 0.76f, rimR = 1.0f, rimG = 0.62f, rimB = 0.54f, rimStrength = 0.44f)
+        sh.setMaterial(
+            surfaceMode = 1f, gloss = 0.36f, metallic = 0.06f, roughness = 0.68f,
+            rimR = 1.0f, rimG = 0.78f, rimB = 0.62f, rimStrength = 0.24f,
+        )
         sh.setTransform(mvp, model)
         floor.draw(sh)
 
-        // Frame 1 exits right after sky + floor so BLASTBufferQueue / SurfaceSyncGroup clears immediately
-        if (frameIndex == 1) return
+        // Frame 2 exits right after sky + floor so each startup frame stays ultra-light
+        if (frameIndex <= 2) return
 
         // Progressively build secondary stage props on frames 2 & 3
         ensureSceneMeshes()
@@ -238,9 +300,9 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
             Matrix.setIdentityM(model, 0)
             matMul(mvp, vp, model)
             sh.setTransform(mvp, model)
-            sh.setMaterial(surfaceMode = 2f, gloss = 0.35f)
+            sh.setMaterial(surfaceMode = 2f, gloss = 0.38f, metallic = 0.14f, roughness = 0.56f)
             city.draw(sh)
-            sh.setMaterial(surfaceMode = 0f, gloss = 0.25f)
+            sh.setMaterial(surfaceMode = 0f, gloss = 0.20f, metallic = 0.02f, roughness = 0.78f)
             palms.draw(sh)
         }
 
@@ -248,7 +310,7 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         if (pm != null) {
             Matrix.setIdentityM(model, 0)
             matMul(mvp, vp, model)
-            sh.setMaterial(surfaceMode = 2f, gloss = 0.60f)
+            sh.setMaterial(surfaceMode = 2f, gloss = 0.52f, metallic = 0.22f, roughness = 0.42f)
             sh.setTransform(mvp, model)
             pm.draw(sh)
         }
@@ -256,64 +318,65 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
         val cs = contactShadow
         if (cs != null) {
             Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, 0f, 0.22f, 0f)
+            Matrix.translateM(model, 0, 0f, 0.174f, 0f)
             matMul(mvp, vp, model)
-            sh.setMaterial(alpha = 0.46f, surfaceMode = 4f)
+            sh.setMaterial(alpha = 0.36f, surfaceMode = 4f)
             sh.setTransform(mvp, model)
             cs.draw(sh)
         }
 
+        // Subtle breathing cyan floor pulse ring hugging the center pedestal
         val halo = haloRing
         if (halo != null) {
+            val pulse = 1.0f + sin(t * 2.2f) * 0.025f
             Matrix.setIdentityM(model, 0)
-            Matrix.translateM(model, 0, 0f, 0.30f + sin(t * 2f) * 0.08f, 0f)
-            Matrix.rotateM(model, 0, t * 28f, 0f, 1f, 0f)
-            Matrix.rotateM(model, 0, sin(t) * 6f, 1f, 0f, 0f)
+            Matrix.translateM(model, 0, 0f, 0.095f, 0f)
+            Matrix.scaleM(model, 0, pulse * 1.18f, 1f, pulse * 1.18f)
             matMul(mvp, vp, model)
-            sh.setMaterial(tintR = accentR, tintG = accentG, tintB = accentB, tintStrength = 0.90f, alpha = 0.85f, surfaceMode = 4f)
+            sh.setMaterial(tintR = 0.32f, tintG = 0.92f, tintB = 1.0f, tintStrength = 0.85f, alpha = 0.38f, surfaceMode = 4f)
             sh.setTransform(mvp, model)
             halo.draw(sh)
         }
 
         // Wait until scene meshes exist before building hero rigs (max 1 rig per frame)
-        if (frameIndex < 3) return
+        if (frameIndex < 4) return
 
         // Lead Hero — athletic sculpted 3D model, drag-to-spin 360° with inertia
-        val leadYaw = userYawOffsetDeg + sin(t * 0.65f) * 12f
+        val leadYaw = userYawOffsetDeg + sin(t * 0.55f) * 9f
         getRigOrNull(hero.id)?.draw(
             shader = sh,
             vpMatrix = vp,
             worldX = 0f,
-            worldY = 0.22f,
+            worldY = 0.17f,
             worldZ = 0f,
             yawDeg = leadYaw,
-            scale = if (inspectorMode) 1.04f else 1.14f,
+            scale = if (inspectorMode) 1.04f else 1.18f,
             animTime = t,
-            walkAmp = 0.14f,
+            walkAmp = 0.12f,
             recoil = 0f,
             tintHex = skin.tintHex,
             flash = 0f,
-            rimR = accentR.coerceAtLeast(0.45f),
-            rimG = accentG.coerceAtLeast(0.35f),
-            rimB = accentB.coerceAtLeast(0.55f),
-            rimStrength = 0.62f,
+            rimR = 0.32f.coerceAtLeast(accentR * 0.65f),
+            rimG = 0.86f.coerceAtLeast(accentG * 0.65f),
+            rimB = 1.0f,
+            rimStrength = 0.58f,
         )
 
-        // Flanking Squad Mates
+        // Flanking Squad Mates — 2 left, 1 right on glowing cyan pedestals
         val ps = pedestalSide
         if (showSquad && !inspectorMode && ps != null) {
             val sideIds = battleDeck.filter { it != selectedHeroId }.take(3)
             val positions = arrayOf(
-                Triple(-2.35f, -1.05f, 22f),
-                Triple(2.35f, -1.05f, -22f),
-                Triple(-3.85f, -2.50f, 28f),
+                Triple(-2.38f, -1.05f, 18f),
+                Triple(2.38f, -1.05f, -18f),
+                Triple(-3.82f, -2.35f, 24f),
             )
             sideIds.forEachIndexed { idx, sid ->
                 val (sx, sz, sYaw) = positions[idx]
                 Matrix.setIdentityM(model, 0)
                 Matrix.translateM(model, 0, sx, 0f, sz)
                 matMul(mvp, vp, model)
-                sh.setMaterial(surfaceMode = 2f, gloss = 0.50f)
+                sh.setMaterial(surfaceMode = 2f, gloss = 0.48f, metallic = 0.18f, roughness = 0.46f)
                 sh.setTransform(mvp, model)
                 ps.draw(sh)
 
@@ -322,19 +385,19 @@ class LobbyGLRenderer : GLSurfaceView.Renderer {
                     shader = sh,
                     vpMatrix = vp,
                     worldX = sx,
-                    worldY = 0.16f,
+                    worldY = 0.13f,
                     worldZ = sz,
-                    yawDeg = sYaw + sin(t * 0.6f + idx) * 10f,
-                    scale = 0.92f,
+                    yawDeg = sYaw + sin(t * 0.55f + idx) * 8f,
+                    scale = 0.96f,
                     animTime = t + idx * 1.4f,
-                    walkAmp = 0.10f,
+                    walkAmp = 0.08f,
                     recoil = 0f,
                     tintHex = sSkin.tintHex,
                     flash = 0f,
-                    rimR = 1.0f,
-                    rimG = 0.45f,
-                    rimB = 0.68f,
-                    rimStrength = 0.52f,
+                    rimR = 0.38f,
+                    rimG = 0.88f,
+                    rimB = 1.0f,
+                    rimStrength = 0.48f,
                 )
             }
         }
@@ -436,10 +499,12 @@ fun LobbyGLStageView(
     onTapHero: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    // Let the first Compose frame commit & sync cleanly before attaching SurfaceView
+    // Let Compose finish committing & releasing SurfaceSyncGroup before attaching SurfaceView
     var mountGL by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         withFrameNanos { }
+        withFrameNanos { }
+        delay(220L)
         mountGL = true
     }
 

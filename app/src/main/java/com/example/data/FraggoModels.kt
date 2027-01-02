@@ -302,8 +302,8 @@ data class PlayerProfile(
 
 @Serializable
 data class LobbyState(
-    val battleDeck: List<String> = listOf("longshot", "drcrow", "andrometa", "ronin"),
-    val selectedHeroId: String = "longshot",
+    val battleDeck: List<String> = listOf("luna", "longshot", "andrometa", "drcrow"),
+    val selectedHeroId: String = "luna",
     val chestSlots: List<ChestSlot?> = emptyList(),
     val heroCards: Map<String, Int> = FraggoData.defaultHeroCards(),
     val gifts: Int = 14,
